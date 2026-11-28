@@ -260,81 +260,64 @@ window.exportarRespaldoSistema = async function() {
     downloadAnchor.remove();
 };
 
-// Importar y restaurar el respaldo completo desde un archivo JSON subido por el usuario
+// Importar y restaurar el respaldo completo desde un archivo JSON subido por el usuario.
+// Ahora todo se envía en UNA sola petición a /api/respaldo: el servidor valida, guarda una copia
+// de lo actual y reemplaza los archivos. Si algo falla, no se cambia nada (ni en el servidor ni aquí).
 window.importarRespaldoSistema = function(event) {
-    const file = event.target.files[0];
+    const input = event.target;
+    const file = input.files[0];
     if (!file) return;
 
     const reader = new FileReader();
     reader.onload = async function(e) {
+        let respaldo;
         try {
-            const contenido = e.target.result;
-            const respaldo = JSON.parse(contenido);
+            respaldo = JSON.parse(e.target.result);
+        } catch (err) {
+            alert('Error al leer el archivo JSON. Asegúrate de que sea un respaldo válido del sistema.');
+            input.value = '';
+            return;
+        }
 
-            if (!respaldo || typeof respaldo !== 'object') {
-                alert('El archivo seleccionado no tiene un formato válido.');
-                return;
-            }
+        const claves = (respaldo && typeof respaldo === 'object' && !Array.isArray(respaldo))
+            ? Object.keys(respaldo).filter(k => k.startsWith('app_'))
+            : [];
+        if (!claves.length) {
+            alert('El archivo no parece un respaldo del sistema (no contiene datos).');
+            input.value = '';
+            return;
+        }
 
-            if (confirm('¿Estás seguro de restaurar este respaldo? Se sobrescribirán los datos actuales del sistema con los del archivo (incluyendo cortes, salidas y entradas).')) {
-                Object.keys(respaldo).forEach(key => {
-                    const val = respaldo[key];
-                    if (typeof val === 'object') {
-                        localStorage.setItem(key, JSON.stringify(val));
-                    } else {
-                        localStorage.setItem(key, val);
-                    }
-                });
+        const detalle = claves
+            .filter(k => Array.isArray(respaldo[k]))
+            .map(k => `• ${k.replace('app_', '')}: ${respaldo[k].length}`)
+            .join('\n');
+        if (!confirm(`¿Restaurar este respaldo?\n\nSe REEMPLAZARÁN los datos actuales del sistema por los del archivo:\n${detalle}\n\nAntes se guarda una copia de lo actual en el servidor.`)) {
+            input.value = '';
+            return;
+        }
 
-                if (respaldo['app_configuracion_listas']) {
-                    try {
-                        await fetch('/api/configuracion', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify(respaldo['app_configuracion_listas'])
-                        });
-                    } catch (err) {
-                        console.warn('No se pudo sincronizar la configuración con el servidor:', err);
-                    }
-                }
+        try {
+            const res = await fetch('/api/respaldo', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(respaldo)
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.error || ('El servidor respondió ' + res.status));
 
-                const sincronizarColeccion = async (endpoint, arrayData) => {
-                    if (Array.isArray(arrayData)) {
-                        for (const item of arrayData) {
-                            try {
-                                await fetch(endpoint, {
-                                    method: 'POST',
-                                    headers: { 'Content-Type': 'application/json' },
-                                    body: JSON.stringify(item)
-                                });
-                            } catch (err) {
-                                console.warn(`Error al sincronizar con ${endpoint}:`, err);
-                            }
-                        }
-                    }
-                };
+            // Solo cuando el servidor ya aceptó el respaldo se actualiza la copia de este navegador
+            claves.forEach(key => {
+                const val = respaldo[key];
+                localStorage.setItem(key, typeof val === 'string' ? val : JSON.stringify(val));
+            });
 
-                await sincronizarColeccion('/api/entradas', respaldo['app_entradas']);
-                await sincronizarColeccion('/api/salidas', respaldo['app_salidas']);
-                await sincronizarColeccion('/api/cortes', respaldo['app_cortes']);
-                await sincronizarColeccion('/api/cortadores', respaldo['app_cortadores']);
-                await sincronizarColeccion('/api/clientes', respaldo['app_clientes']);
-                await sincronizarColeccion('/api/remisiones', respaldo['app_remisiones']);
-                await sincronizarColeccion('/api/incompletos', respaldo['app_incompletos']);
-                await sincronizarColeccion('/api/jornadas', respaldo['app_jornadas']);
-                await sincronizarColeccion('/api/recogidas', respaldo['app_recogidas']);
-                await sincronizarColeccion('/api/metas', respaldo['app_metas']);
-                await sincronizarColeccion('/api/eventos', respaldo['app_eventos']);
-
-                alert('¡Respaldo completo restaurado exitosamente (inventario, salidas, cortes y cortadores) en el navegador y en el servidor! La página se recargará.');
-                location.reload();
-            } else {
-                event.target.value = '';
-            }
+            alert('Respaldo restaurado correctamente. La página se recargará.');
+            location.reload();
         } catch (err) {
             console.error(err);
-            alert('Error al leer el archivo JSON. Asegúrate de que sea un respaldo válido del sistema.');
-            event.target.value = '';
+            alert('No se restauró nada: ' + err.message);
+            input.value = '';
         }
     };
     reader.readAsText(file);

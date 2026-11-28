@@ -6,7 +6,8 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Middleware para procesar JSON y datos de formularios
-app.use(express.json());
+// Límite alto: un respaldo completo puede pesar varios MB
+app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true }));
 
 // Servir archivos estáticos de la carpeta 'public'
@@ -196,6 +197,85 @@ app.post('/api/configuracion', (req, res) => {
         res.json({ success: true });
     });
 });
+
+// ==========================================
+// 6. RESTAURAR RESPALDO COMPLETO (/api/respaldo)
+// ==========================================
+// Recibe el JSON que descarga Configuración y reemplaza cada archivo de una sola vez.
+// Antes guarda una copia de lo actual en DATA_DIR/respaldos/<fecha>/ para poder volver atrás.
+const RESPALDO_MAPA = {
+    app_entradas: 'entradas',
+    app_salidas: 'salidas',
+    app_cortes: 'cortes',
+    app_cortadores: 'cortadores',
+    app_configuracion_listas: 'configuracion',
+    app_clientes: 'clientes',
+    app_remisiones: 'remisiones',
+    app_incompletos: 'incompletos',
+    app_jornadas: 'jornadas',
+    app_recogidas: 'recogidas',
+    app_metas: 'metas',
+    app_eventos: 'eventos'
+};
+// Estos recursos son listas de registros; configuracion y cortadores se guardan tal cual vienen
+const RESPALDO_LISTAS = ['entradas', 'salidas', 'cortes', 'clientes', 'remisiones', 'incompletos', 'jornadas', 'recogidas', 'metas', 'eventos'];
+
+app.post('/api/respaldo', (req, res) => {
+    const respaldo = req.body;
+    if (!respaldo || typeof respaldo !== 'object' || Array.isArray(respaldo)) {
+        return res.status(400).json({ error: 'El respaldo no tiene un formato válido.' });
+    }
+
+    // 1. Validar todo ANTES de tocar nada
+    const aplicar = [];
+    for (const [clave, nombre] of Object.entries(RESPALDO_MAPA)) {
+        if (!(clave in respaldo)) continue;
+        const valor = respaldo[clave];
+        if (RESPALDO_LISTAS.includes(nombre) && !Array.isArray(valor)) {
+            return res.status(400).json({ error: `"${clave}" debe ser una lista.` });
+        }
+        if (valor === null || typeof valor !== 'object') {
+            return res.status(400).json({ error: `"${clave}" no tiene un formato válido.` });
+        }
+        aplicar.push({ nombre, valor });
+    }
+    if (!aplicar.length) {
+        return res.status(400).json({ error: 'El archivo no contiene datos del sistema.' });
+    }
+
+    // 2. Copia de seguridad de lo que hay ahora
+    const carpeta = path.join(DATA_DIR, 'respaldos', new Date().toISOString().replace(/[:.]/g, '-'));
+    try {
+        fs.mkdirSync(carpeta, { recursive: true });
+        aplicar.forEach(({ nombre }) => {
+            if (fs.existsSync(ARCHIVOS[nombre])) fs.copyFileSync(ARCHIVOS[nombre], path.join(carpeta, `${nombre}.json`));
+        });
+    } catch (error) {
+        console.error('No se pudo crear la copia previa al restaurar:', error);
+        return res.status(500).json({ error: 'No se pudo guardar la copia de seguridad; no se restauró nada.' });
+    }
+
+    // 3. Escribir cada archivo completo (archivo temporal + renombrar, para no dejar uno a medias)
+    try {
+        aplicar.forEach(({ nombre, valor }) => {
+            const tmp = ARCHIVOS[nombre] + '.tmp';
+            fs.writeFileSync(tmp, JSON.stringify(valor, null, 2), 'utf8');
+            fs.renameSync(tmp, ARCHIVOS[nombre]);
+        });
+    } catch (error) {
+        console.error('Error restaurando el respaldo, se vuelve a lo anterior:', error);
+        aplicar.forEach(({ nombre }) => {
+            const copia = path.join(carpeta, `${nombre}.json`);
+            try { if (fs.existsSync(copia)) fs.copyFileSync(copia, ARCHIVOS[nombre]); } catch (e) { /* mejor esfuerzo */ }
+        });
+        return res.status(500).json({ error: 'Falló la restauración; se dejaron los datos como estaban.' });
+    }
+
+    const resumen = {};
+    aplicar.forEach(({ nombre, valor }) => { resumen[nombre] = Array.isArray(valor) ? valor.length : 1; });
+    res.json({ success: true, copiaPrevia: path.basename(carpeta), restaurado: resumen });
+});
+
 
 // Cualquier otra ruta /api que no exista responde 404 (y no la página principal)
 app.use('/api', (req, res) => {
