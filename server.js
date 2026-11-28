@@ -9,6 +9,8 @@ const PORT = process.env.PORT || 3000;
 // Límite alto: un respaldo completo puede pesar varios MB
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true }));
+const instalarAuth = require('./auth');
+instalarAuth(app, { DATA_DIR, express });
 
 // Servir archivos estáticos de la carpeta 'public'
 app.use(express.static(path.join(__dirname, 'public')));
@@ -34,25 +36,79 @@ function fechaHoyColombia() {
     return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
 }
 
-// Funciones auxiliares para leer y escribir datos de forma segura
+// ---------------------------------------------------------------------------
+// Lectura y escritura segura de los archivos JSON
+// ---------------------------------------------------------------------------
+// Antes: si un archivo quedaba dañado (corte de luz, disco lleno), leerJSON devolvía [] y el
+// siguiente guardado reemplazaba el archivo con ese [] + 1 registro: se perdía TODO lo demás,
+// y si guardarJSON fallaba igual se respondía "éxito". Ahora:
+//  - Se guarda en un archivo temporal y luego se renombra, así nunca queda un archivo a medias.
+//  - Antes de reemplazar, la versión buena anterior se copia a <archivo>.bak.
+//  - Si un archivo está dañado se recupera desde el .bak; si tampoco sirve, se lanza error
+//    (la petición responde 500) en vez de devolver una lista vacía.
+//  - Si no se puede guardar, se lanza error en vez de responder "éxito".
+
+function esperar(ms) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function leerJSON(nombreArchivo) {
     if (!fs.existsSync(nombreArchivo)) return [];
+    let contenido;
     try {
-        const contenido = fs.readFileSync(nombreArchivo, 'utf8');
+        contenido = fs.readFileSync(nombreArchivo, 'utf8');
+        if (contenido.trim() === '') {
+            // Archivo vacío: si hay copia buena se usa; si no, se trata como lista vacía
+            if (!fs.existsSync(nombreArchivo + '.bak')) return [];
+            throw new Error('archivo vacío');
+        }
         return JSON.parse(contenido);
     } catch (error) {
-        console.error(`Error leyendo ${nombreArchivo}:`, error);
-        return [];
+        console.error(`⚠️ ${nombreArchivo} está dañado (${error.message}). Intentando recuperar desde la copia .bak`);
+        const respaldo = nombreArchivo + '.bak';
+        if (fs.existsSync(respaldo)) {
+            try {
+                const datos = JSON.parse(fs.readFileSync(respaldo, 'utf8'));
+                fs.copyFileSync(nombreArchivo, nombreArchivo + '.danado-' + Date.now());   // se conserva lo dañado
+                fs.copyFileSync(respaldo, nombreArchivo);
+                console.error(`✅ ${nombreArchivo} recuperado desde ${respaldo}`);
+                return datos;
+            } catch (e) {
+                console.error(`La copia ${respaldo} tampoco sirve:`, e.message);
+            }
+        }
+        // No se devuelve [] a propósito: eso haría que el próximo guardado borrara todo
+        throw new Error(`Archivo de datos dañado y sin copia válida: ${path.basename(nombreArchivo)}`);
     }
 }
 
 function guardarJSON(nombreArchivo, datos) {
+    const tmp = nombreArchivo + '.tmp';
     try {
+        fs.writeFileSync(tmp, JSON.stringify(datos, null, 2), 'utf8');
+
+        // Guardar la versión anterior como .bak, pero solo si esa versión es válida
+        if (fs.existsSync(nombreArchivo)) {
+            try {
+                JSON.parse(fs.readFileSync(nombreArchivo, 'utf8'));
+                fs.copyFileSync(nombreArchivo, nombreArchivo + '.bak');
+            } catch (e) { /* el archivo actual estaba dañado: no se pisa la copia buena */ }
+        }
+
+        // Renombrar es atómico. En Windows/OneDrive a veces falla un instante si el archivo está
+        // en uso, por eso se reintenta; como último recurso se escribe directo.
+        let ultimoError;
+        for (let intento = 0; intento < 5; intento++) {
+            try { fs.renameSync(tmp, nombreArchivo); return true; }
+            catch (e) { ultimoError = e; esperar(40 * (intento + 1)); }
+        }
+        console.error(`No se pudo renombrar ${tmp} (${ultimoError.code}); se escribe directo.`);
         fs.writeFileSync(nombreArchivo, JSON.stringify(datos, null, 2), 'utf8');
+        try { fs.unlinkSync(tmp); } catch (e) { /* no pasa nada */ }
         return true;
     } catch (error) {
         console.error(`Error guardando ${nombreArchivo}:`, error);
-        return false;
+        throw new Error(`No se pudo guardar ${path.basename(nombreArchivo)}`);
     }
 }
 
@@ -292,6 +348,14 @@ app.use('/api', (req, res) => {
 // Ruta comodín para SPA (devuelve index.html para cualquier ruta no mapeada)
 app.get('*', (req, res) => {
     res.sendFile(path.join(__dirname, 'public', 'index.html'));
+});
+
+// Cualquier error al leer o guardar responde 500 en JSON (el frontend lo trata como "no se guardó")
+app.use((err, req, res, next) => {
+    console.error('Error en', req.method, req.originalUrl, '->', err.message);
+    if (res.headersSent) return next(err);
+    if (req.originalUrl.startsWith('/api')) return res.status(500).json({ error: err.message || 'Error del servidor' });
+    res.status(500).send('Error del servidor');
 });
 
 // Iniciar servidor

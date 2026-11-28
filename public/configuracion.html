@@ -97,10 +97,112 @@
         </label>
     </div>
     </div>
+    <!-- ===== PANEL DE USUARIOS (pegar en configuracion.html, dentro del <main>/contenedor, al final) ===== -->
+<style>
+    .us-oculto { display: none !important; }
+    #seccion-usuarios { margin-top: 28px; }
+    #seccion-usuarios .us-cab { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    #seccion-usuarios h2 { margin: 0; font-size: 20px; font-weight: 800; color: #163827; }
+    .us-nota { font-size: 13px; color: #61756b; margin: 4px 0 0; }
+    .us-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+    .us-u { background: #fff; border: 1px solid #e3e9e5; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+    .us-u.off { opacity: .65; }
+    .us-u-cab { display: flex; align-items: center; gap: 10px; }
+    .us-av { width: 38px; height: 38px; border-radius: 50%; background: #163827; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; font-size: 13px; flex: none; }
+    .us-nom { font-weight: 700; color: #16211b; }
+    .us-sub { font-size: 12px; color: #61756b; }
+    .us-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .us-chip { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: #eef2ef; color: #4b5a52; }
+    .us-chip.sec { background: #e3efe8; color: #1f5238; }
+    .us-chip.rol { background: #f5ecd2; color: #624c22; }
+    .us-chip.tu { background: #dde8f6; color: #24456e; }
+    .us-chip.off { background: #f6dde0; color: #6e2335; }
+    .us-acc { display: flex; gap: 8px; margin-top: auto; }
+    .us-b { height: 38px; padding: 0 16px; border-radius: 10px; border: 1px solid #c8d3cd; background: #fff; font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit; color: #16211b; }
+    .us-b.pri { background: #163827; border-color: #163827; color: #fff; }
+    .us-b.pel { color: #a3304a; border-color: #e8c3ca; }
+    .us-b:disabled { opacity: .45; cursor: not-allowed; }
+    #us-modal { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 16px; }
+    .us-caja { background: #fff; border-radius: 16px; width: 100%; max-width: 460px; max-height: 92vh; overflow-y: auto; padding: 22px; }
+    .us-caja h3 { margin: 0 0 12px; font-size: 18px; font-weight: 800; }
+    .us-caja label.et { display: block; font-size: 12px; font-weight: 700; color: #4b5a52; margin: 12px 0 5px; }
+    .us-caja input[type=text], .us-caja input[type=password], .us-caja select { width: 100%; height: 44px; border: 1px solid #c8d3cd; border-radius: 10px; padding: 0 12px; font-size: 15px; font-family: inherit; background: #fff; }
+    .us-fila { display: flex; gap: 8px; }
+    .us-fila .us-b { flex: none; }
+    .us-secs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+    .us-sec { display: flex; align-items: center; gap: 7px; border: 1px solid #c8d3cd; border-radius: 10px; padding: 9px 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .us-sec.marcada { background: #e3efe8; border-color: #2c6d4d; }
+    .us-enlaces { margin-top: 8px; font-size: 12px; display: flex; gap: 14px; }
+    .us-enlaces button { background: none; border: 0; color: #2c6d4d; font-weight: 700; cursor: pointer; padding: 0; font-family: inherit; }
+    #us-error { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #f6dde0; color: #6e2335; font-size: 13px; }
+    .us-pie { display: flex; gap: 8px; justify-content: flex-end; margin-top: 18px; }
+</style>
+
+<section id="seccion-usuarios" class="us-oculto">
+    <div class="us-cab">
+        <div>
+            <h2>Usuarios y accesos</h2>
+            <p class="us-nota">Crea usuarios y elige a qué secciones puede entrar cada uno.</p>
+        </div>
+        <button type="button" class="us-b pri" id="us-nuevo">+ Nuevo usuario</button>
+    </div>
+    <div class="us-grid" id="us-lista"></div>
+</section>
+
+<div id="us-modal" class="us-oculto">
+    <div class="us-caja">
+        <h3 id="us-titulo">Nuevo usuario</h3>
+        <form id="us-form" autocomplete="off">
+            <label class="et" for="us-nombre">Nombre</label>
+            <input id="us-nombre" type="text" required>
+
+            <label class="et" for="us-usuario">Usuario (para iniciar sesión)</label>
+            <input id="us-usuario" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+
+            <label class="et" for="us-clave" id="us-clave-et">Contraseña (mínimo 6 caracteres)</label>
+            <div class="us-fila">
+                <input id="us-clave" type="password" autocomplete="new-password">
+                <button type="button" class="us-b" id="us-ver">Mostrar</button>
+                <button type="button" class="us-b" id="us-generar">Generar</button>
+            </div>
+            <p class="us-nota" id="us-clave-nota"></p>
+
+            <label class="et" for="us-rol">Rol</label>
+            <select id="us-rol">
+                <option value="usuario">Usuario (solo sus secciones)</option>
+                <option value="admin">Administrador (todo, incluye usuarios)</option>
+            </select>
+
+            <label class="et" style="display:flex;align-items:center;gap:8px;margin-top:14px;cursor:pointer">
+                <input type="checkbox" id="us-activo" checked> Usuario activo
+            </label>
+
+            <label class="et">Secciones a las que puede entrar</label>
+            <div class="us-secs" id="us-secs"></div>
+            <div class="us-enlaces" id="us-enlaces">
+                <button type="button" id="us-todas">Marcar todas</button>
+                <button type="button" id="us-ninguna">Quitar todas</button>
+            </div>
+
+            <div id="us-error" role="alert"></div>
+            <div class="us-pie">
+                <button type="button" class="us-b" id="us-cancelar">Cancelar</button>
+                <button type="submit" class="us-b pri" id="us-guardar">Guardar</button>
+            </div>
+        </form>
+    </div>
+</div>
+<!-- ===== FIN PANEL DE USUARIOS ===== -->
+
+<!-- Al final del <body> de configuracion.html, DESPUÉS de los demás scripts: -->
+
+
     </main>
 
     <!-- SCRIPTS -->
     <script src="js/main.js"></script>
     <script src="js/configuracion.js"></script>
+    <script src="js/sesion.js"></script>
+    <script src="js/usuarios.js"></script>
 </body>
 </html>
