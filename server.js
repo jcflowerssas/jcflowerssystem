@@ -9,8 +9,6 @@ const PORT = process.env.PORT || 3000;
 // Límite alto: un respaldo completo puede pesar varios MB
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true }));
-const instalarAuth = require('./auth');
-instalarAuth(app, { DATA_DIR, express });
 
 // Servir archivos estáticos de la carpeta 'public'
 app.use(express.static(path.join(__dirname, 'public')));
