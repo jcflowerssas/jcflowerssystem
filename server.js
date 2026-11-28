@@ -28,6 +28,12 @@ const ARCHIVOS = {
     configuracion: path.join(DATA_DIR, 'configuracion.json')
 };
 
+// Fecha de HOY (YYYY-MM-DD) en hora de Colombia. El servidor corre en UTC, y con toISOString()
+// después de las 7 pm el registro quedaba con la fecha de mañana.
+function fechaHoyColombia() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+}
+
 // Funciones auxiliares para leer y escribir datos de forma segura
 function leerJSON(nombreArchivo) {
     if (!fs.existsSync(nombreArchivo)) return [];
@@ -64,7 +70,7 @@ app.post('/api/entradas', (req, res) => {
     const nuevaEntrada = {
         ...req.body,
         id: req.body.id || Date.now().toString(),
-        fecha: req.body.fecha || new Date().toISOString().split('T')[0],
+        fecha: req.body.fecha || fechaHoyColombia(),
         ubicacion: req.body.ubicacion || '',
         bloque: req.body.bloque || '',
         variedad: req.body.variedad || '',
@@ -100,7 +106,7 @@ app.post('/api/salidas', (req, res) => {
     const nuevaSalida = {
         ...req.body,
         id: req.body.id || Date.now().toString(),
-        fecha: req.body.fecha || new Date().toISOString().split('T')[0],
+        fecha: req.body.fecha || fechaHoyColombia(),
         ubicacion: req.body.ubicacion || '',
         bloque: req.body.bloque || '',
         variedad: req.body.variedad || '',

@@ -1,3 +1,9 @@
+// Fecha de HOY en hora local (YYYY-MM-DD). No usar toISOString(): da la fecha UTC.
+window.fechaHoyLocal = function () {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 // Valores por defecto (se usan solo si la base de datos está totalmente vacía)
 const configuracionDefecto = {
     ubicaciones: ['Mesa 1', 'Mesa 2', 'Mesa 3', 'Cuarto Frío Principal', 'Zona A', 'Zona B'],

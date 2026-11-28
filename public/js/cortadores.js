@@ -1,3 +1,9 @@
+// Fecha de HOY en hora local (YYYY-MM-DD). No usar toISOString(): da la fecha UTC.
+window.fechaHoyLocal = function () {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 let cortesGlobal = [];
 let listaCortadoresGlobal = [];
 let chartCortadores = null;
@@ -21,7 +27,7 @@ function obtenerNumeroSemana(fechaStr) {
 
 // Establecer la semana actual por defecto en el input
 function inicializarNumeroSemanaActual() {
-    const hoyStr = new Date().toISOString().split('T')[0];
+    const hoyStr = fechaHoyLocal();
     const semanaActual = obtenerNumeroSemana(hoyStr);
     const inputSemana = document.getElementById('filtro-numero-semana');
     if (inputSemana) {

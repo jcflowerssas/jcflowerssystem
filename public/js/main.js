@@ -1,3 +1,8 @@
+window.fechaHoyLocal = function () {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
 document.addEventListener("DOMContentLoaded", () => {
     fetch('nav.html')
         .then(response => {
@@ -136,7 +141,7 @@ window.abrirModalEntrada = function() {
     if (m) {
         m.classList.remove('hidden');
         const campoFecha = document.getElementById('input-fecha-ingreso') || document.getElementById('se-fecha') || m.querySelector('[type="date"]');
-        if (campoFecha) campoFecha.value = new Date().toISOString().split('T')[0];
+        if (campoFecha) campoFecha.value = fechaHoyLocal();
         poblarSelectsEntrada();
     }
 };
@@ -146,7 +151,7 @@ window.abrirModalSalida = function() {
     if (m) {
         m.classList.remove('hidden');
         const campoFecha = document.getElementById('salida-fecha') || document.getElementById('ss-fecha') || m.querySelector('[type="date"]');
-        if (campoFecha) campoFecha.value = new Date().toISOString().split('T')[0];
+        if (campoFecha) campoFecha.value = fechaHoyLocal();
         poblarSelectsSalidas();
     }
 };
@@ -163,7 +168,7 @@ window.abrirModalCortador = async function() {
         
         const campoFecha = document.getElementById('sc-fecha');
         if (campoFecha) {
-            campoFecha.value = new Date().toISOString().split('T')[0];
+            campoFecha.value = fechaHoyLocal();
         }
 
         const listas = await obtenerListasConfiguracion();

@@ -63,7 +63,7 @@ window.guardarEntrada = async function(event) {
 
     const form = document.getElementById('form-entrada');
     
-    const fecha = document.getElementById('se-fecha')?.value || form?.querySelector('[type="date"]')?.value || new Date().toISOString().split('T')[0];
+    const fecha = document.getElementById('se-fecha')?.value || form?.querySelector('[type="date"]')?.value || fechaHoyLocal();
     const ubicacion = document.getElementById('se-ubicacion')?.value || form?.querySelectorAll('select')[0]?.value || '';
     const bloque = document.getElementById('se-bloque')?.value || form?.querySelectorAll('select')[1]?.value || '';
     const variedad = document.getElementById('se-variedad')?.value || form?.querySelectorAll('select')[2]?.value || '';

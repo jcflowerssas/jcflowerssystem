@@ -185,7 +185,7 @@ window.retirarEstibaCompleta = async function(ubicacion) {
         return;
     }
 
-    const fechaHoy = new Date().toISOString().split('T')[0];
+    const fechaHoy = fechaHoyLocal();
     const itemsMap = {};
 
     // Agrupar stock actual de la estiba por bloque, variedad y grado
@@ -307,7 +307,7 @@ window.abrirModalSalidaParaEstiba = async function(ubicacionNombre) {
 
     m.classList.remove('hidden');
     const campoFecha = document.getElementById('ss-fecha');
-    if (campoFecha) campoFecha.value = new Date().toISOString().split('T')[0];
+    if (campoFecha) campoFecha.value = fechaHoyLocal();
 
     const selectUbicacion = document.getElementById('ss-ubicacion');
     if (selectUbicacion) {
@@ -324,7 +324,7 @@ window.abrirModalSalidaGeneral = async function() {
     if (!m) return;
     m.classList.remove('hidden');
     const campoFecha = document.getElementById('ss-fecha');
-    if (campoFecha) campoFecha.value = new Date().toISOString().split('T')[0];
+    if (campoFecha) campoFecha.value = fechaHoyLocal();
 
     if (typeof poblarSelectsSalidas === 'function') {
         await poblarSelectsSalidas();
@@ -388,7 +388,7 @@ window.guardarSalida = async function(event) {
     const grado = document.getElementById('ss-grado')?.value;
     const tabacos = Number(document.getElementById('ss-tabacos')?.value) || 0;
     const tallosPorTabaco = Number(document.getElementById('ss-tallos-tabaco')?.value) || 40;
-    const fecha = document.getElementById('ss-fecha')?.value || new Date().toISOString().split('T')[0];
+    const fecha = document.getElementById('ss-fecha')?.value || fechaHoyLocal();
     const totalTallos = tabacos * tallosPorTabaco;
 
     if (!ubicacion || !variedad || tabacos <= 0) {
