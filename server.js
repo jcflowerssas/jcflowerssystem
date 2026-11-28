@@ -342,6 +342,19 @@ app.post('/api/respaldo', (req, res) => {
 });
 
 
+// Descarga el respaldo completo desde el SERVIDOR (lo que hay en el disco, no lo que tenga un celular).
+// Tiene el mismo formato que se restaura con POST /api/respaldo. Solo administrador (lo exige auth.js).
+app.get('/api/respaldo/descargar', (req, res) => {
+    const respaldo = {};
+    for (const [clave, nombre] of Object.entries(RESPALDO_MAPA)) {
+        if (fs.existsSync(ARCHIVOS[nombre])) respaldo[clave] = leerJSON(ARCHIVOS[nombre]);
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="respaldo-jc-flowers-${fechaHoyColombia()}.json"`);
+    res.send(JSON.stringify(respaldo, null, 2));
+});
+
+
 // Cualquier otra ruta /api que no exista responde 404 (y no la página principal)
 app.use('/api', (req, res) => {
     res.status(404).json({ error: 'Ruta no encontrada' });
@@ -362,7 +375,40 @@ app.use((err, req, res, next) => {
     res.status(500).send('Error del servidor');
 });
 
+// ==========================================
+// 7. COPIA AUTOMÁTICA DIARIA
+// ==========================================
+// Una vez al día se copian todos los .json de DATA_DIR (incluye usuarios.json) a
+// DATA_DIR/respaldos-auto/<fecha>/ y se conservan las últimas COPIAS_AUTO_MAX. Se revisa al arrancar y
+// cada hora, así que la copia de cada día es el estado de los datos a la primera revisión de ese día.
+const CARPETA_COPIAS_AUTO = path.join(DATA_DIR, 'respaldos-auto');
+const COPIAS_AUTO_MAX = 14;
+
+function copiaAutomatica() {
+    try {
+        const hoy = fechaHoyColombia();
+        const destino = path.join(CARPETA_COPIAS_AUTO, hoy);
+        if (fs.existsSync(destino)) return;                       // ya hay copia de hoy
+        const archivos = fs.readdirSync(DATA_DIR).filter(f => f.endsWith('.json'));
+        if (!archivos.length) return;                              // todavía no hay datos
+        const temporal = destino + '.tmp';
+        fs.rmSync(temporal, { recursive: true, force: true });     // sobra de un intento interrumpido
+        fs.mkdirSync(temporal, { recursive: true });
+        archivos.forEach(f => fs.copyFileSync(path.join(DATA_DIR, f), path.join(temporal, f)));
+        fs.renameSync(temporal, destino);
+        console.log(`Copia automática creada: respaldos-auto/${hoy} (${archivos.length} archivos)`);
+
+        const carpetas = fs.readdirSync(CARPETA_COPIAS_AUTO).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+        carpetas.slice(0, Math.max(0, carpetas.length - COPIAS_AUTO_MAX))
+            .forEach(d => fs.rmSync(path.join(CARPETA_COPIAS_AUTO, d), { recursive: true, force: true }));
+    } catch (error) {
+        console.error('No se pudo hacer la copia automática:', error.message);
+    }
+}
+
 // Iniciar servidor
 app.listen(PORT, () => {
+    copiaAutomatica();
+    setInterval(copiaAutomatica, 60 * 60 * 1000).unref();
     console.log(`Servidor corriendo exitosamente en el puerto ${PORT}`);
 });

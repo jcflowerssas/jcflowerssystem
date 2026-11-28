@@ -259,7 +259,7 @@ window.exportarRespaldoSistema = async function() {
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute("href", dataStr);
     
-    const fechaActual = new Date().toISOString().split('T')[0];
+    const fechaActual = fechaHoyLocal();
     downloadAnchor.setAttribute("download", `respaldo_sistema_san_sebastian_${fechaActual}.json`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();

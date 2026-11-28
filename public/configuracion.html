@@ -193,7 +193,16 @@
     </div>
 </div>
 <!-- ===== FIN PANEL DE USUARIOS ===== -->
-
+<a id="btn-respaldo-servidor" href="/api/respaldo/descargar" download
+   style="display:none;align-items:center;justify-content:center;height:44px;padding:0 16px;border-radius:12px;background:#163827;color:#fff;font:700 14px Inter,system-ui,sans-serif;text-decoration:none">
+    ⬇ Descargar respaldo completo del servidor
+</a>
+<script>
+    (function () {
+        const mostrar = s => { if (s && s.rol === 'admin') document.getElementById('btn-respaldo-servidor').style.display = 'inline-flex'; };
+        if (window.SESION) mostrar(window.SESION); else document.addEventListener('sesion-lista', e => mostrar(e.detail));
+    })();
+</script>
 <!-- Al final del <body> de configuracion.html, DESPUÉS de los demás scripts: -->
 
 
