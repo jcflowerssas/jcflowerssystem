@@ -10,14 +10,19 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-// Servir archivos estáticos de la carpeta 'public'
-app.use(express.static(path.join(__dirname, 'public')));
-
 // Directorio para almacenamiento persistente de datos (con soporte para volumen en Railway)
 const DATA_DIR = process.env.RAILWAY_VOLUME_MOUNT_PATH || path.join(__dirname, 'data');
 if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
 }
+
+// Autenticación y permisos por sección (auth.js). IMPORTANTE: va ANTES de los archivos estáticos
+// y de todas las rutas /api, para que proteja las páginas y la API.
+const instalarAuth = require('./auth');
+instalarAuth(app, { DATA_DIR, express });
+
+// Servir archivos estáticos de la carpeta 'public'
+app.use(express.static(path.join(__dirname, 'public')));
 
 // Rutas de archivos JSON de almacenamiento dentro del volumen persistente
 const ARCHIVOS = {
@@ -344,8 +349,9 @@ app.use('/api', (req, res) => {
 
 
 // Ruta comodín para SPA (devuelve index.html para cualquier ruta no mapeada)
+// Se redirige a "/" para que pase por la protección de sesión de auth.js
 app.get('*', (req, res) => {
-    res.sendFile(path.join(__dirname, 'public', 'index.html'));
+    res.redirect('/');
 });
 
 // Cualquier error al leer o guardar responde 500 en JSON (el frontend lo trata como "no se guardó")
