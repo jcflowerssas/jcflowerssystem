@@ -1,4 +1,6 @@
 let incompletos = [];
+let grados = [];
+const sinGrado = g => !g || g === 'Por clasificar';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const porTexto = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { numeric: true });
@@ -20,6 +22,7 @@ async function cargarIncompletos() {
     const ids = new Set(servidor.map(i => String(i.id)));
     const locales = JSON.parse(localStorage.getItem('app_incompletos') || '[]').filter(i => !ids.has(String(i.id)));
     incompletos = [...servidor, ...locales];
+    try { if (typeof obtenerListasConfiguracion === 'function') grados = (await obtenerListasConfiguracion()).grados || []; } catch (err) { /* sin lista de grados */ }
     renderizarIncompletos();
 }
 
@@ -29,6 +32,7 @@ function renderizarIncompletos() {
     const tbody = document.getElementById('tabla-incompletos-body');
     if (!tbody) return;
     tbody.innerHTML = '';
+    pintarResumen();
 
     if (incompletos.length === 0) {
         tbody.innerHTML = `<tr><td colspan="9" class="p-4 text-center text-gray-400">No hay tabacos incompletos registrados.</td></tr>`;
@@ -43,7 +47,9 @@ function renderizarIncompletos() {
             <td class="p-4 font-semibold text-amber-700">${esc(item.ubicacion)}</td>
             <td class="p-4 font-bold text-amber-900">${esc(item.bloque)}</td>
             <td class="p-4 font-medium">${esc(item.variedad)}</td>
-            <td class="p-4"><span class="px-2 py-1 bg-amber-100 text-amber-800 rounded font-bold text-xs">${esc(item.grado)}</span></td>
+            <td class="p-4">${sinGrado(item.grado) && grados.length
+                ? `<select onchange="asignarGrado('${esc(item.id)}', this.value)" class="border border-rose-300 bg-rose-50 text-rose-800 rounded font-bold text-xs p-1" aria-label="Asignar grado"><option value="">Por clasificar</option>${grados.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')}</select>`
+                : `<span class="px-2 py-1 bg-amber-100 text-amber-800 rounded font-bold text-xs">${esc(item.grado)}</span>`}</td>
             <td class="p-4 font-bold text-slate-800">${item.tallosActuales || 0} tallos</td>
             <td class="p-4 text-gray-600">${item.tallosMeta || 0} tallos</td>
             <td class="p-4 font-bold text-rose-600">Faltan ${faltantes} tallos</td>
@@ -54,6 +60,42 @@ function renderizarIncompletos() {
         `;
         tbody.appendChild(tr);
     });
+}
+
+// Resumen visible en la página: variedad + grado -> tabacos y tallos que faltan
+function pintarResumen() {
+    const caja = document.getElementById('resumen-incompletos'), cuerpo = document.getElementById('resumen-incompletos-cuerpo');
+    if (!caja || !cuerpo) return;
+    const { filas } = datosInforme();
+    caja.classList.toggle('hidden', !filas.length);
+    cuerpo.innerHTML = filas.map(r => `<div class="rounded-xl border ${sinGrado(r.grado) ? 'border-rose-300 bg-rose-50' : 'border-amber-200 bg-amber-50'} p-3">
+        <div class="text-xs font-bold text-slate-600">${esc(r.variedad)}</div>
+        <div class="text-sm font-extrabold ${sinGrado(r.grado) ? 'text-rose-800' : 'text-amber-900'}">${esc(r.grado || 'Por clasificar')}</div>
+        <div class="text-xl font-extrabold text-rose-700">${r.faltan.toLocaleString()} <span class="text-xs font-semibold text-slate-500">tallos faltan</span></div>
+        <div class="text-xs text-slate-500">${r.tabacos} tabaco${r.tabacos === 1 ? '' : 's'}</div>
+    </div>`).join('');
+}
+
+// Ponerle grado a un incompleto que quedó "Por clasificar"
+async function asignarGrado(id, grado) {
+    if (!grado) return;
+    const item = incompletos.find(i => String(i.id) === String(id));
+    if (!item) return;
+    const nuevo = { ...item, grado };
+    try {
+        const res = await fetch('/api/incompletos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(nuevo) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+    } catch (err) {
+        alert('No se pudo guardar el grado. Inténtalo de nuevo.');
+        cargarIncompletos();
+        return;
+    }
+    // Si el registro también está en la copia de este equipo, se actualiza allí
+    const locales = JSON.parse(localStorage.getItem('app_incompletos') || '[]');
+    if (locales.some(i => String(i.id) === String(id))) {
+        localStorage.setItem('app_incompletos', JSON.stringify(locales.map(i => String(i.id) === String(id) ? nuevo : i)));
+    }
+    cargarIncompletos();
 }
 
 async function completarIncompleto(id) {

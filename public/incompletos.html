@@ -6,6 +6,7 @@
     <title>Tabacos Incompletos - JC Flowers</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="js/tema.js"></script>
+    <script src="js/sesion.js"></script>
     <meta name="theme-color" content="#163827">
 </head>
 <body class="bg-slate-100 min-h-screen text-slate-800 font-sans">
@@ -23,6 +24,11 @@
                 <button type="button" onclick="abrirInformeIncompletos()" class="px-4 py-2 bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 font-bold rounded-lg text-sm shadow">📋 Generar informe</button>
                 <a href="index.html#incompletos" class="px-4 py-2 bg-amber-700 hover:bg-amber-800 text-white font-bold rounded-lg text-sm shadow">+ Registrar Incompleto</a>
             </div>
+        </div>
+        <!-- Resumen por variedad y grado: qué hay que completar -->
+        <div id="resumen-incompletos" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-4">
+            <p class="text-sm font-bold text-slate-700 mb-2">Qué hay que completar, por variedad y grado</p>
+            <div id="resumen-incompletos-cuerpo" class="grid grid-cols-2 md:grid-cols-4 gap-2"></div>
         </div>
         <div class="bg-white rounded-2xl shadow-sm overflow-hidden border border-slate-200">
             <div class="overflow-x-auto">
@@ -67,6 +73,5 @@
 
     <script src="js/main.js"></script>
     <script src="js/incompletos.js"></script>
-    <script src="js/sesion.js"></script>
 </body>
 </html>

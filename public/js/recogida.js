@@ -20,6 +20,8 @@
     function leerBorrador() {
         try { borrador = JSON.parse(localStorage.getItem(claveBorrador())) || borrador; } catch (e) { /* borrador nuevo */ }
         borrador.c = borrador.c || {};
+        // Borradores anteriores guardaban cada incompleto como un número; ahora es { n: tallos, g: grado }
+        Object.values(borrador.c).forEach(s => { s.inc = (s.inc || []).map(v => (v && typeof v === 'object') ? v : { n: Number(v), g: '' }); });
     }
     const guardarBorrador = () => localStorage.setItem(claveBorrador(), JSON.stringify(borrador));
     const estadoDe = c => (borrador.c[c.nombre] = borrador.c[c.nombre] || { lineas: [], inc: [] });
@@ -38,12 +40,14 @@
     function htmlTile(c) {
         const s = estadoDe(c), { f, linea } = activa(c), fin = finDe(c), t = tpt(f.corte);
         const n = linea ? linea.n : 0;
+        const grados = (listas && listas.grados) || [];
         const otras = s.lineas.map((l, k) => ({ l, k })).filter(x => x.l !== linea && x.l.n > 0);
         const activo = s.lineas.some(l => l.n > 0) || s.inc.length;
         const inc = borrador.final ? `
             <div class="rg-inc">
                 <div class="rg-inc-t">Incompletos (${nombreCorte(f.corte).toLowerCase()})</div>
-                <div class="rg-chips">${s.inc.map((v, k) => `<button type="button" class="rg-chip" data-a="inc-del" data-n="${esc(c.nombre)}" data-k="${k}" aria-label="Quitar incompleto de ${v} tallos">${v} tallos ✕</button>`).join('')}</div>
+                <div class="rg-chips">${s.inc.map((v, k) => `<button type="button" class="rg-chip" data-a="inc-del" data-n="${esc(c.nombre)}" data-k="${k}" aria-label="Quitar incompleto de ${v.n} tallos${v.g ? ', ' + esc(v.g) : ''}">${v.n} tallos${v.g ? ' · ' + esc(v.g) : ''} ✕</button>`).join('')}</div>
+                ${grados.length ? `<select class="rg-inc-g" id="${idTile(c)}-g" data-n="${esc(c.nombre)}" aria-label="Grado del incompleto de ${esc(c.nombre)}"><option value="">Grado…</option>${opciones(grados, s.ultGrado)}</select>` : ''}
                 <div class="rg-inc-f">
                     <input type="number" inputmode="numeric" min="1" max="${t - 1}" placeholder="tallos" class="rg-inc-in" id="${idTile(c)}-in" aria-label="Tallos del incompleto de ${esc(c.nombre)}">
                     <button type="button" class="rg-inc-b" data-a="inc-add" data-n="${esc(c.nombre)}">Agregar</button>
@@ -136,10 +140,20 @@
         if (a === 'inc-add') {
             const entrada = $(idTile(c) + '-in'), v = parseInt(entrada.value), t = tpt(f.corte);
             if (!(v >= 1 && v < t)) { entrada.style.borderColor = '#a3304a'; entrada.focus(); aviso(`Un incompleto de ${nombreCorte(f.corte).toLowerCase()} tiene entre 1 y ${t - 1} tallos.`, 'mal', 4); return; }
-            s.inc.push(v);
+            const sel = $(idTile(c) + '-g'), g = sel ? sel.value : '';
+            if (sel && !g) { sel.style.borderColor = '#a3304a'; sel.focus(); aviso('Elige el grado del incompleto.', 'mal', 4); return; }
+            s.inc.push({ n: v, g }); s.ultGrado = g;
         }
         repintarTile(c);
         if (a === 'inc-add') { const i = $(idTile(c) + '-in'); if (i) i.focus(); }
+    });
+
+    $('rg-tiles').addEventListener('change', e => {
+        if (!e.target.matches('select.rg-inc-g')) return;
+        const c = jornada.cortadoras.find(x => x.nombre === e.target.dataset.n);
+        if (!c) return;
+        estadoDe(c).ultGrado = e.target.value; e.target.style.borderColor = '';
+        guardarBorrador();
     });
 
     $('rg-final').addEventListener('change', e => {
@@ -249,7 +263,8 @@
             if (final && s.inc.length) {      // los incompletos van con lo que estaba cortando al terminar
                 let r = [...registros].reverse().find(x => x.corte === f.corte && x.variedad === f.variedad && x.bloque === f.bloque);
                 if (!r) { r = { id: `${base}${k++}`, fecha: D.hoy(), ronda, tipo: 'final', hora: D.ahora(), cortadora: c.nombre, mesa: c.mesa, etiqueta: c.etiqueta, corte: f.corte, variedad: f.variedad, bloque: f.bloque, tabacos: 0, tallosPorTabaco: tpt(f.corte), tallos: 0, incompletos: [] }; registros.push(r); }
-                r.incompletos = [...s.inc];
+                r.incompletos = s.inc.map(x => x.n);          // lista de tallos (igual que antes)
+                r.incompletosGrado = s.inc.map(x => x.g);     // grado de cada uno, en el mismo orden
             }
             for (const r of registros) { tabacos += r.tabacos; if (!await D.guardar('recogidas', r)) sinEnviar++; recogidas.push(r); }
         }
@@ -271,6 +286,7 @@
         eventos = (await D.leer('eventos')).filter(e => e.fecha === D.hoy());
         metas = (await D.leer('metas')).find(m => m.id === 'config') || {};
         leerBorrador();
+        try { await cargarListas(); } catch (e) { listas = listas || {}; }   // los grados se necesitan en las tarjetas
         pintar();
         pintarConexion();
     }

@@ -246,7 +246,7 @@
             cortes++;
             for (const r of a.recogidas) {
                 for (const [k, n] of (r.incompletos || []).entries()) {
-                    const inc = { id: `rgi-${r.id}-${k}`, fecha, ubicacion: 'Por ubicar', bloque: r.bloque, variedad: r.variedad, grado: 'Por clasificar', tallosActuales: n, tallosMeta: r.tallosPorTabaco, cortador: r.cortadora };
+                    const inc = { id: `rgi-${r.id}-${k}`, fecha, ubicacion: 'Por ubicar', bloque: r.bloque, variedad: r.variedad, grado: (r.incompletosGrado || [])[k] || 'Por clasificar', tallosActuales: n, tallosMeta: r.tallosPorTabaco, cortador: r.cortadora };
                     if (!await D.guardar('incompletos', inc, { sinEspejo: true })) fallos++;
                     incompletos++;
                 }
