@@ -13,42 +13,9 @@
         return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     }
 
-    // ---------- Inventario disponible por estiba, variedad y grado ----------
-    function cantidades(i) {
-        const tabacos = Math.abs(Number(i.tabacos) || 0);
-        return { tabacos, tallos: Math.abs(Number(i.totalTallos) || (tabacos * Number(i.tallosPorTabaco || 40)) || 0) };
-    }
-
-    function calcularStock(ents, sals) {
-        const est = {};
-        const linea = (u, v, g) => {
-            est[u] = est[u] || {};
-            const k = v + '|' + g;
-            est[u][k] = est[u][k] || { variedad: v, grado: g, tabacos: 0, tallos: 0, bloques: new Set() };
-            return est[u][k];
-        };
-        ents.forEach(e => {
-            const l = linea(e.ubicacion || 'Sin Ubicación', e.variedad || 'General', e.grado || 'Sin grado');
-            const c = cantidades(e);
-            l.tabacos += c.tabacos; l.tallos += c.tallos;
-            if (e.bloque) l.bloques.add(e.bloque);
-        });
-        sals.forEach(s => {
-            const u = est[s.ubicacion || 'Sin Ubicación'];
-            if (!u) return;
-            const l = u[(s.variedad || 'General') + '|' + (s.grado || 'Sin grado')] || Object.values(u).find(x => x.variedad === s.variedad && x.tallos > 0);
-            if (!l) return;
-            const c = cantidades(s);
-            l.tabacos = Math.max(0, l.tabacos - c.tabacos);
-            l.tallos = Math.max(0, l.tallos - c.tallos);
-        });
-        return est;
-    }
-
-    const tptDe = l => {
-        const p = l.tabacos > 0 ? Math.round(l.tallos / l.tabacos) : 40;
-        return [25, 40, 50].includes(p) ? p : 40;
-    };
+    // ---------- Inventario disponible por estiba, variedad y grado (js/stock.js) ----------
+    const calcularStock = (ents, sals) => STOCK.calcular(ents, sals);
+    const tptDe = STOCK.tptDe;
 
     function opcionesEstibas(sel) {
         const nombres = Object.keys(stock).filter(u => Object.values(stock[u]).some(l => l.tallos > 0)).sort(natural);
@@ -185,41 +152,47 @@
 
         const boton = $('btn-guardar-salida');
         boton.disabled = true;
-        const guardadas = JSON.parse(localStorage.getItem('app_salidas') || '[]');
         const base = Date.now();
-        let fallos = 0;
+        const salidas = ls.map((l, i) => ({
+            id: `${base}${i}`,
+            fecha,
+            ubicacion: l.estiba,
+            bloque: [...l.linea.bloques].join(', ') || 'General',
+            variedad: l.linea.variedad,
+            tipo: l.linea.variedad.toLowerCase().includes('freedom') ? 'Rojo' : 'Color',
+            grado: l.linea.grado,
+            tabacos: l.tabacos,
+            tallosPorTabaco: l.tpt,
+            totalTallos: l.tabacos * l.tpt
+        }));
 
-        for (const [i, l] of ls.entries()) {
-            const salida = {
-                id: `${base}${i}`,
-                fecha,
-                ubicacion: l.estiba,
-                bloque: [...l.linea.bloques].join(', ') || 'General',
-                variedad: l.linea.variedad,
-                tipo: l.linea.variedad.toLowerCase().includes('freedom') ? 'Rojo' : 'Color',
-                grado: l.linea.grado,
-                tabacos: l.tabacos,
-                tallosPorTabaco: l.tpt,
-                totalTallos: l.tabacos * l.tpt
-            };
-            try {
-                const res = await fetch('/api/salidas', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(salida)
-                });
-                if (!res.ok) fallos++;
-            } catch (err) {
-                fallos++;
-            }
-            guardadas.unshift(salida);
+        // Se envían todas juntas: el servidor revisa el stock y guarda todas o ninguna
+        let respuesta = null;
+        try {
+            respuesta = await fetch('/api/salidas', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(salidas)
+            });
+        } catch (err) { /* sin conexión */ }
+
+        if (respuesta && !respuesta.ok) {
+            let mensaje = 'No se pudo guardar la salida.';
+            try { mensaje = (await respuesta.json()).error || mensaje; } catch (e) { /* sin detalle */ }
+            boton.disabled = false;
+            alert(mensaje + (respuesta.status === 409 ? '\n\nEl inventario cambió desde que abriste esta ventana. Ciérrala y vuelve a abrirla para ver lo disponible.' : ''));
+            return;   // el formulario queda abierto, no se guardó nada
         }
+
+        // Copia local: solo si el servidor la aceptó o si no hay conexión
+        const guardadas = JSON.parse(localStorage.getItem('app_salidas') || '[]');
+        salidas.forEach(s => guardadas.unshift(s));
         localStorage.setItem('app_salidas', JSON.stringify(guardadas));
 
         boton.disabled = false;
         cerrarModal('modal-salida');
         await cargarDatosSalidas();
-        if (fallos) alert(`${fallos} lote(s) no se pudieron enviar al servidor y quedaron guardados solo en este equipo. Revisa la conexión.`);
+        if (!respuesta) alert('Sin conexión con el servidor: las salidas quedaron guardadas solo en este equipo. Revisa la conexión.');
     };
 
     // Las salidas que vienen de una remisión se corrigen editando la remisión, para que no se desajusten

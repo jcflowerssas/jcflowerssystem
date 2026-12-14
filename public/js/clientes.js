@@ -240,41 +240,9 @@ window.eliminarCliente = async function () {
 };
 
 // ---------- Inventario disponible por estiba ----------
-function cantidades(i) {
-    const tabacos = Math.abs(Number(i.tabacos) || 0);
-    return { tabacos, tallos: Math.abs(Number(i.totalTallos) || (tabacos * Number(i.tallosPorTabaco || 40)) || 0) };
-}
-
-function calcularStock(ents, sals) {
-    const est = {};
-    const linea = (u, v, g) => {
-        est[u] = est[u] || {};
-        const k = v + '|' + g;
-        est[u][k] = est[u][k] || { variedad: v, grado: g, tabacos: 0, tallos: 0, bloques: new Set() };
-        return est[u][k];
-    };
-    ents.forEach(e => {
-        const l = linea(e.ubicacion || 'Sin ubicación', e.variedad || 'General', e.grado || 'Sin grado');
-        const c = cantidades(e);
-        l.tabacos += c.tabacos; l.tallos += c.tallos;
-        if (e.bloque) l.bloques.add(e.bloque);
-    });
-    sals.forEach(s => {
-        const u = est[s.ubicacion || 'Sin ubicación'];
-        if (!u) return;
-        const l = u[(s.variedad || 'General') + '|' + (s.grado || 'Sin grado')] || Object.values(u).find(x => x.variedad === s.variedad && x.tallos > 0);
-        if (!l) return;
-        const c = cantidades(s);
-        l.tabacos = Math.max(0, l.tabacos - c.tabacos);
-        l.tallos = Math.max(0, l.tallos - c.tallos);
-    });
-    return est;
-}
-
-const tptDe = l => {
-    const p = l.tabacos > 0 ? Math.round(l.tallos / l.tabacos) : 40;
-    return [25, 40, 50].includes(p) ? p : 40;
-};
+// Cálculo de stock compartido (js/stock.js): el mismo de Estibas, Salidas y el servidor
+const calcularStock = (ents, sals) => STOCK.calcular(ents, sals);
+const tptDe = STOCK.tptDe;
 
 function opcionesEstibas(sel) {
     const nombres = Object.keys(stock).filter(u => Object.values(stock[u]).some(l => l.tallos > 0)).sort(natural);
@@ -451,29 +419,32 @@ window.guardarRemision = async function (event) {
         historial: [...(editando ? editando.historial || [] : []), ...(editando ? [{ fecha: new Date().toISOString(), motivo }] : [])]
     };
 
-    // Las salidas de inventario de esta remisión se rehacen para que el inventario quede correcto
-    let fallos = 0;
-    if (editando) {
-        for (const s of salidas.filter(x => mismoId(x.remisionId, id))) if (!await borrarReg('salidas', s.id)) fallos++;
-        if (!await borrarReg('remisiones', id)) fallos++;
+    // El servidor revisa el número y el stock, y guarda la remisión junto con sus salidas (todo o nada).
+    // Al editar, rehace las salidas de esta remisión por su cuenta.
+    let respuesta = null;
+    try {
+        respuesta = await fetch('/api/despachos', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(remision) });
+    } catch (e) { /* sin conexión */ }
+
+    if (!respuesta) {
+        alert('Sin conexión con el servidor: el despacho NO se guardó. Inténtalo de nuevo cuando haya señal.');
+        boton.disabled = false;
+        return;
     }
-    for (const [i, l] of lineas.entries()) {
-        const salida = {
-            id: `${base}${i}`, fecha, ubicacion: l.ubicacion, bloque: l.bloque, variedad: l.variedad,
-            tipo: l.variedad.toLowerCase().includes('freedom') ? 'Rojo' : 'Color',
-            grado: l.grado, tabacos: l.tabacos, tallosPorTabaco: l.tallosPorTabaco, totalTallos: l.totalTallos,
-            cliente: cliente.nombre, remisionId: id, remision: numero
-        };
-        if (!await guardarReg('salidas', salida)) fallos++;
+    if (!respuesta.ok) {
+        let datos = {};
+        try { datos = await respuesta.json(); } catch (e) { /* sin detalle */ }
+        if (datos.siguiente) $('rm-numero').value = datos.siguiente;
+        alert((datos.error || 'No se pudo guardar el despacho.') + (datos.siguiente ? `\n\nSe cambió el número a ${datos.siguiente}. Revisa y vuelve a guardar.` : ''));
+        boton.disabled = false;
+        return;
     }
-    if (!await guardarReg('remisiones', remision)) fallos++;
 
     localStorage.setItem('remision_despachado', remision.despachadoPor);
     boton.disabled = false;
     cerrarModal('modal-remision');
     await cargarTodo();
     verRemision(id);
-    if (fallos) alert(`${fallos} registro(s) no llegaron al servidor y quedaron guardados solo en este navegador. Revisa la conexión.`);
 };
 
 // ---------- Tabla de remisiones ----------

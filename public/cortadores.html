@@ -6,6 +6,7 @@
     <title>Cortadores y Rendimiento - JC Flowers</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="js/tema.js"></script>
+    <script src="js/sesion.js"></script>
     <meta name="theme-color" content="#163827">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -146,7 +147,7 @@
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-bold text-slate-600 mb-1">Total Tabacos Cortados</label>
-                        <input type="number" id="sc-tabacos" placeholder="0" required class="w-full border rounded-lg px-3 py-2 text-sm">
+                        <input type="number" id="sc-tabacos" placeholder="0" min="0" required class="w-full border rounded-lg px-3 py-2 text-sm">
                     </div>
                     <div>
                         <label class="block text-xs font-bold text-slate-600 mb-1">Tallos por Tabaco</label>
@@ -160,7 +161,7 @@
 
                 <div>
                     <label class="block text-xs font-bold text-slate-600 mb-1">Tallos Sueltos / Directos (Opcional)</label>
-                    <input type="number" id="sc-tallos-directos" placeholder="0" class="w-full border rounded-lg px-3 py-2 text-sm">
+                    <input type="number" id="sc-tallos-directos" placeholder="0" min="0" class="w-full border rounded-lg px-3 py-2 text-sm">
                 </div>
 
                 <div class="flex justify-end gap-2 pt-3">
@@ -174,6 +175,5 @@
     <!-- SCRIPTS -->
     <script src="js/main.js"></script>
     <script src="js/cortadores.js"></script>
-    <script src="js/sesion.js"></script>
 </body>
 </html>

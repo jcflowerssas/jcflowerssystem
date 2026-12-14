@@ -4,6 +4,18 @@ window.fechaHoyLocal = function () {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+// Los nombres, bloques y variedades los escribe una persona: se escapan antes de pintarlos
+const escCort = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Hay dos clases de cortes: los que se crean solos al cerrar la jornada (id "rg-<fecha>-<cortadora>")
+// y los que se anotan a mano. Si el mismo cortador tiene ambos el mismo día, solo cuenta el de la
+// jornada (es el que sale de las recogidas); el manual se muestra pero no se suma en gráfico ni ranking.
+const esCorteDeJornada = c => String(c.id || '').startsWith('rg-');
+function cortesSinDuplicados(lista) {
+    const conJornada = new Set(lista.filter(esCorteDeJornada).map(c => `${c.cortador}|${c.fecha}`));
+    return lista.filter(c => esCorteDeJornada(c) || !conJornada.has(`${c.cortador}|${c.fecha}`));
+}
+
 let cortesGlobal = [];
 let listaCortadoresGlobal = [];
 let chartCortadores = null;
@@ -12,6 +24,13 @@ document.addEventListener('DOMContentLoaded', () => {
     cargarCortadores();
     cargarCortes();
     inicializarNumeroSemanaActual();
+
+    // Borrar: el id va en un atributo data-, no dentro de un onclick con texto
+    const cuerpo = document.getElementById('tabla-cortadores-body');
+    if (cuerpo) cuerpo.addEventListener('click', e => {
+        const b = e.target.closest('[data-eliminar]');
+        if (b) eliminarCorte(b.dataset.eliminar);
+    });
 });
 
 // Función para calcular el número de semana ISO del año
@@ -135,31 +154,37 @@ window.renderizarCortadores = function() {
         return;
     }
 
+    const contados = cortesSinDuplicados(cortesFiltrados);
+    const idsContados = new Set(contados.map(c => String(c.id)));
+
     cortesFiltrados.forEach(item => {
+        const suma = idsContados.has(String(item.id));
         const horas = calcularHorasTrabajadas(item.horaInicio, item.horaFin);
         const totalTallos = Number(item.totalTallos) || Number(item.tallosDirectos) || 0;
         const promedioHora = obtenerPromedioHoraDelCorte(item);
         const semanaCorte = obtenerNumeroSemana(item.fecha);
 
         const tr = document.createElement('tr');
-        tr.className = 'hover:bg-slate-50 border-b text-slate-700';
+        tr.className = 'hover:bg-slate-50 border-b text-slate-700' + (suma ? '' : ' opacity-60');
         tr.innerHTML = `
-            <td class="p-4 text-xs font-semibold">${item.fecha || ''} <span class="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Sem ${semanaCorte}</span></td>
-            <td class="p-4 font-bold text-emerald-900">${item.cortador || ''}</td>
-            <td class="p-4">${item.bloque || ''}</td>
-            <td class="p-4 font-medium">${item.variedad || ''}</td>
-            <td class="p-4 text-xs font-semibold">${horas.toFixed(1)} hrs (${item.horaInicio || ''} - ${item.horaFin || ''})</td>
+            <td class="p-4 text-xs font-semibold">${escCort(item.fecha)} <span class="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">Sem ${semanaCorte}</span>
+                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${esCorteDeJornada(item) ? 'text-amber-800 bg-amber-50' : 'text-slate-600 bg-slate-100'}">${esCorteDeJornada(item) ? 'Jornada' : 'Manual'}</span>
+                ${suma ? '' : '<div class="text-[10px] text-rose-700 font-bold mt-1">No suma: ya está el corte de la jornada</div>'}</td>
+            <td class="p-4 font-bold text-emerald-900">${escCort(item.cortador)}</td>
+            <td class="p-4">${escCort(item.bloque)}</td>
+            <td class="p-4 font-medium">${escCort(item.variedad)}</td>
+            <td class="p-4 text-xs font-semibold">${horas.toFixed(1)} hrs (${escCort(item.horaInicio)} - ${escCort(item.horaFin)})</td>
             <td class="p-4 font-extrabold text-slate-800">${totalTallos.toLocaleString()} tallos</td>
             <td class="p-4 font-bold text-emerald-700">${promedioHora.toLocaleString()} tallos/hr</td>
             <td class="p-4 text-center">
-                <button onclick="eliminarCorte('${item.id}')" class="px-2.5 py-1 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded text-xs font-bold">Eliminar</button>
+                <button type="button" data-eliminar="${escCort(item.id)}" class="px-2.5 py-1 bg-rose-100 text-rose-700 hover:bg-rose-200 rounded text-xs font-bold">Eliminar</button>
             </td>
         `;
         tbody.appendChild(tr);
     });
 
-    renderizarGraficoDispersion(cortesFiltrados);
-    renderizarRankingCortadores(cortesFiltrados);
+    renderizarGraficoDispersion(contados);
+    renderizarRankingCortadores(contados);
 };
 
 function poblarFiltroCortadoresSelect() {
@@ -170,7 +195,10 @@ function poblarFiltroCortadoresSelect() {
     const cortadoresUnicos = [...new Set(cortesGlobal.map(c => c.cortador))].filter(Boolean);
     select.innerHTML = '<option value="todos">Todos los Cortadores</option>';
     cortadoresUnicos.forEach(c => {
-        select.innerHTML += `<option value="${c}">${c}</option>`;
+        const opcion = document.createElement('option');
+        opcion.value = c;
+        opcion.textContent = c;
+        select.appendChild(opcion);
     });
     if (valorActual) select.value = valorActual;
 }
@@ -244,7 +272,7 @@ window.eliminarCorte = async function(id) {
     if (!confirm('¿Deseas eliminar este registro de corte?')) return;
 
     try {
-        await fetch(`/api/cortes/${id}`, { method: 'DELETE' });
+        await fetch(`/api/cortes/${encodeURIComponent(id)}`, { method: 'DELETE' });
     } catch (err) {
         console.warn('API no disponible para DELETE /api/cortes:', err);
     }
@@ -311,7 +339,7 @@ function renderizarGraficoDispersion(cortes) {
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.style.cssText = 'display:flex;align-items:center;gap:7px;border:none;background:none;padding:2px 4px;font-size:12px;color:#3b4740;cursor:pointer';
-        chip.innerHTML = `<span style="width:10px;height:10px;background:${color(n)};${formasCss[i % 4]}"></span>${n}`;
+        chip.innerHTML = `<span style="width:10px;height:10px;background:${color(n)};${formasCss[i % 4]}"></span>${escCort(n)}`;
         chip.onclick = () => {
             chartCortadores.setDatasetVisibility(i, !chartCortadores.isDatasetVisible(i));
             chartCortadores.update();
@@ -353,7 +381,7 @@ function renderizarRankingCortadores(cortes) {
         <div style="padding:9px 0">
             <div style="display:flex;align-items:center;gap:10px">
                 <span style="width:22px;height:22px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;background:${i === 0 ? '#163827' : '#e3efe8'};color:${i === 0 ? '#fff' : '#163827'}">${i + 1}</span>
-                <span style="flex:1;font-size:13px;font-weight:600;color:#16211b">${r.nombre}</span>
+                <span style="flex:1;font-size:13px;font-weight:600;color:#16211b">${escCort(r.nombre)}</span>
                 <span style="font-size:13px;font-weight:700;color:#16211b">${nf(r.promedio)} <span style="font-weight:400;font-size:11px;color:#61756b">t/h</span></span>
             </div>
             <div style="margin:6px 0 0 32px;height:8px;background:#eef3ef;border-radius:4px"><div style="width:${Math.round(r.promedio / maximo * 100)}%;height:100%;border-radius:4px;background:${i === 0 ? '#163827' : '#7fa88f'}"></div></div>

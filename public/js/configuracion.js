@@ -78,6 +78,9 @@ window.cargarListasConfiguradas = async function() {
         console.warn('Usando configuración local (servidor no disponible)');
     }
 
+    // Los nombres los escribe una persona: se escapan para que comillas o < > & no rompan la pantalla
+    const escCfg = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
     const mapaListas = {
         ubicaciones: 'lista-ubicaciones',
         bloques: 'lista-bloques',
@@ -102,7 +105,7 @@ window.cargarListasConfiguradas = async function() {
             const li = document.createElement('li');
             li.className = 'py-2 flex items-center justify-between hover:bg-slate-50 px-2 rounded-lg transition';
             li.innerHTML = `
-                <span class="font-medium text-slate-700">${item}</span>
+                <span class="font-medium text-slate-700">${escCfg(item)}</span>
                 <button type="button" onclick="eliminarItemConfig('${tipo}', ${index})" class="text-rose-500 hover:text-rose-700 text-xs font-bold p-1 rounded hover:bg-rose-50 transition" title="Eliminar">
                     🗑️ Borrar
                 </button>

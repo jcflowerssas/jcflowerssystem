@@ -1,0 +1,43 @@
+{
+  "ubicaciones": [
+    "Estiba 1 Freedom Exportable",
+    "Estiba 2 Freedom Nacional",
+    "Estiba 3 Color Exportable",
+    "Estiba 4 Color Nacional",
+    "Estiba 5 Devoluciones"
+  ],
+  "bloques": [
+    "Bloque 1",
+    "Bloque 2",
+    "Bloque 3",
+    "Devoluciones"
+  ],
+  "variedades": [
+    "Freedom (Rojo)",
+    "Vendela",
+    "Mondial",
+    "Deep Purple",
+    "Moody Blue",
+    "Pink Floyd",
+    "New Face",
+    "Frutteto",
+    "High Bonita",
+    "Ligth House",
+    "Summer Romance",
+    "Todas"
+  ],
+  "grados": [
+    "Grado 50",
+    "Grado 40",
+    "Nacional"
+  ],
+  "cortadores": [
+    "Ivanna Flores",
+    "Andrea Moreno",
+    "Beatriz Jaime",
+    "Jose Arevalo",
+    "Luz Marina R.",
+    "Vanesa Santana",
+    "Erisinda Guacaneme"
+  ]
+}

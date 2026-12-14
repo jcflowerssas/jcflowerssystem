@@ -1,5 +1,6 @@
 let incompletos = [];
 let grados = [];
+let ubicaciones = [];
 const sinGrado = g => !g || g === 'Por clasificar';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,7 +23,9 @@ async function cargarIncompletos() {
     const ids = new Set(servidor.map(i => String(i.id)));
     const locales = JSON.parse(localStorage.getItem('app_incompletos') || '[]').filter(i => !ids.has(String(i.id)));
     incompletos = [...servidor, ...locales];
-    try { if (typeof obtenerListasConfiguracion === 'function') grados = (await obtenerListasConfiguracion()).grados || []; } catch (err) { /* sin lista de grados */ }
+    try {
+        if (typeof obtenerListasConfiguracion === 'function') { const l = await obtenerListasConfiguracion(); grados = l.grados || []; ubicaciones = l.ubicaciones || []; }
+    } catch (err) { /* sin listas de configuración */ }
     renderizarIncompletos();
 }
 
@@ -55,7 +58,7 @@ function renderizarIncompletos() {
             <td class="p-4 font-bold text-rose-600">Faltan ${faltantes} tallos</td>
             <td class="p-4 text-xs font-semibold text-slate-700">${esc(item.cortador || 'N/A')}</td>
             <td class="p-4 text-center">
-                <button onclick="completarIncompleto('${esc(item.id)}')" class="px-3 py-1 bg-emerald-600 text-white rounded text-xs hover:bg-emerald-700 font-bold">Completar Lote</button>
+                <button onclick="abrirCompletar('${esc(item.id)}')" class="px-3 py-1 bg-emerald-600 text-white rounded text-xs hover:bg-emerald-700 font-bold">Completar Lote</button>
             </td>
         `;
         tbody.appendChild(tr);
@@ -98,41 +101,92 @@ async function asignarGrado(id, grado) {
     cargarIncompletos();
 }
 
-async function completarIncompleto(id) {
+// ---------- Completar lote: tallos que llegaron + estiba (y grado si falta) ----------
+let completando = null;
+const faltantesDe = i => Math.max(0, (Number(i.tallosMeta) || 0) - (Number(i.tallosActuales) || 0));
+const opcionesLista = (lista, elegido) => lista.map(x => `<option value="${esc(x)}"${x === elegido ? ' selected' : ''}>${esc(x)}</option>`).join('');
+
+function errorCompletar(texto) {
+    const e = document.getElementById('mc-error');
+    e.textContent = texto || ''; e.classList.toggle('hidden', !texto);
+}
+
+window.abrirCompletar = function (id) {
     const item = incompletos.find(i => String(i.id) === String(id));
     if (!item) return;
-    const faltantes = item.tallosMeta - item.tallosActuales;
-    const abono = prompt(`¿Cuántos tallos llegaron hoy para completar ${item.variedad}? (Faltan ${faltantes})`, faltantes);
-    if (abono === null) return;
+    completando = item;
+    const faltan = faltantesDe(item);
+    document.getElementById('mc-info').textContent = `${item.variedad || ''} · ${item.bloque || ''} · tiene ${item.tallosActuales || 0} de ${item.tallosMeta || 0} tallos (faltan ${faltan})`;
+    document.getElementById('mc-tallos').value = faltan;
+    const sel = document.getElementById('mc-estiba');
+    const actual = ubicaciones.includes(item.ubicacion) ? item.ubicacion : '';
+    sel.innerHTML = `<option value="">Elige la estiba…</option>${opcionesLista(ubicaciones, actual)}`;
+    const pedirGrado = sinGrado(item.grado);
+    document.getElementById('mc-grado-fila').classList.toggle('hidden', !pedirGrado);
+    document.getElementById('mc-grado').innerHTML = `<option value="">Elige el grado…</option>${opcionesLista(grados, '')}`;
+    errorCompletar('');
+    document.getElementById('modal-completar').classList.remove('hidden');
+    document.getElementById('mc-tallos').focus();
+};
 
-    const cant = parseInt(abono) || 0;
-    if (cant <= 0) return;
-    item.tallosActuales += cant;
+window.cerrarCompletar = function () {
+    document.getElementById('modal-completar').classList.add('hidden');
+    completando = null;
+};
 
-    if (item.tallosActuales >= item.tallosMeta) {
-        // El tabaco completo entra al inventario por la misma ruta que las demás entradas
+// Guarda el cambio del incompleto (servidor y, si también está en este equipo, la copia local)
+async function guardarIncompleto(item) {
+    const res = await fetch('/api/incompletos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const locales = JSON.parse(localStorage.getItem('app_incompletos') || '[]');
+    if (locales.some(i => String(i.id) === String(item.id))) {
+        localStorage.setItem('app_incompletos', JSON.stringify(locales.map(i => String(i.id) === String(item.id) ? item : i)));
+    }
+}
+
+window.confirmarCompletar = async function () {
+    const item = completando;
+    if (!item) return;
+    const faltan = faltantesDe(item);
+    const cant = parseInt(document.getElementById('mc-tallos').value) || 0;
+    if (cant <= 0) { errorCompletar('Escribe cuántos tallos llegaron.'); return; }
+    if (cant > faltan) { errorCompletar(`Solo faltan ${faltan} tallos para completar este lote.`); return; }
+
+    const completa = (Number(item.tallosActuales) || 0) + cant >= (Number(item.tallosMeta) || 0);
+    const estiba = document.getElementById('mc-estiba').value;
+    const grado = sinGrado(item.grado) ? document.getElementById('mc-grado').value : item.grado;
+    if (completa && !estiba) { errorCompletar('Elige la estiba donde se guarda el tabaco completo.'); return; }
+    if (completa && sinGrado(grado)) { errorCompletar('Elige el grado: el tabaco completo entra al inventario con ese grado.'); return; }
+
+    const boton = document.getElementById('mc-confirmar');
+    boton.disabled = true;
+    try {
+        if (!completa) {
+            // Todavía no se completa: se guarda lo que llegó (antes este avance no se guardaba)
+            await guardarIncompleto({ ...item, tallosActuales: (Number(item.tallosActuales) || 0) + cant });
+            cerrarCompletar();
+            cargarIncompletos();
+            return;
+        }
+
+        // Completo: entra al inventario por la misma ruta que las demás entradas
         const entrada = {
             id: String(Date.now()),
             fecha: hoyLocal(),
-            ubicacion: item.ubicacion,
+            ubicacion: estiba,
             bloque: item.bloque,
             variedad: item.variedad,
             tipo: String(item.variedad || '').toLowerCase().includes('freedom') ? 'Rojo' : 'Color',
-            grado: item.grado,
+            grado,
             tabacos: 1,
             tallosPorTabaco: item.tallosMeta,
             totalTallos: item.tallosMeta
         };
         try {
-            const res = await fetch('/api/entradas', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(entrada)
-            });
+            const res = await fetch('/api/entradas', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entrada) });
             if (!res.ok) throw new Error('HTTP ' + res.status);
         } catch (err) {
-            alert('No se pudo pasar el tabaco al inventario. Sigue como incompleto; intenta de nuevo.');
-            cargarIncompletos();
+            errorCompletar('No se pudo pasar el tabaco al inventario. Sigue como incompleto; inténtalo de nuevo.');
             return;
         }
         const entradasLocal = JSON.parse(localStorage.getItem('app_entradas') || '[]');
@@ -142,10 +196,15 @@ async function completarIncompleto(id) {
         try { await fetch(`/api/incompletos/${encodeURIComponent(item.id)}`, { method: 'DELETE' }); } catch (err) { /* puede estar solo en este equipo */ }
         const pendientes = JSON.parse(localStorage.getItem('app_incompletos') || '[]').filter(i => String(i.id) !== String(item.id));
         localStorage.setItem('app_incompletos', JSON.stringify(pendientes));
-        alert('¡El tabaco ha quedado completo y se movió al inventario principal!');
+        cerrarCompletar();
+        alert(`¡Lote completo! Se guardó en ${estiba} y ya está en el inventario.`);
+        cargarIncompletos();
+    } catch (err) {
+        errorCompletar('No se pudo guardar. Inténtalo de nuevo.');
+    } finally {
+        boton.disabled = false;
     }
-    cargarIncompletos();
-}
+};
 
 // ---------- Informe para completar al día siguiente ----------
 function datosInforme() {

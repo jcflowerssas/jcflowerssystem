@@ -41,59 +41,18 @@ function renderizarEstibas(entradas, salidas) {
     const grid = document.getElementById('grid-estibas');
     if (!grid) return;
 
+    // Un solo cálculo de stock para todo el sistema (js/stock.js)
+    const stockCalculado = STOCK.calcular(entradas, salidas);
     const inventarioPorEstiba = {};
-
-    // 1. Sumar Entradas
-    entradas.forEach(item => {
-        const ub = item.ubicacion || 'Sin Ubicación';
-        const ubNorm = normalizarTexto(ub);
-        const esDevolucion = ubNorm.includes('devolucion');
-
-        if (!inventarioPorEstiba[ub]) {
-            inventarioPorEstiba[ub] = { totalTallos: 0, totalTabacos: 0, variedades: {} };
-        }
-
-        const tallos = Math.abs(Number(item.totalTallos) || (Number(item.tabacos || 0) * Number(item.tallosPorTabaco || 40)) || 0);
-        const tabacos = Math.abs(Number(item.tabacos) || 0);
-        
-        const varNombre = esDevolucion ? (item.variedad || 'Todas') : (item.variedad || 'General');
-
-        inventarioPorEstiba[ub].totalTallos += tallos;
-        inventarioPorEstiba[ub].totalTabacos += tabacos;
-
-        if (!inventarioPorEstiba[ub].variedades[varNombre]) {
-            inventarioPorEstiba[ub].variedades[varNombre] = { tallos: 0, tabacos: 0 };
-        }
-        inventarioPorEstiba[ub].variedades[varNombre].tallos += tallos;
-        inventarioPorEstiba[ub].variedades[varNombre].tabacos += tabacos;
-    });
-
-    // 2. Restar Salidas de forma estricta y segura
-    salidas.forEach(item => {
-        const ub = item.ubicacion || 'Sin Ubicación';
-        const ubNorm = normalizarTexto(ub);
-        const esDevolucion = ubNorm.includes('devolucion');
-
-        if (inventarioPorEstiba[ub]) {
-            const tallos = Math.abs(Number(item.totalTallos) || (Number(item.tabacos || 0) * Number(item.tallosPorTabaco || 40)) || 0);
-            const tabacos = Math.abs(Number(item.tabacos) || 0);
-            const varNombre = esDevolucion ? (item.variedad || 'Todas') : (item.variedad || 'General');
-
-            inventarioPorEstiba[ub].totalTallos = Math.max(0, inventarioPorEstiba[ub].totalTallos - tallos);
-            inventarioPorEstiba[ub].totalTabacos = Math.max(0, inventarioPorEstiba[ub].totalTabacos - tabacos);
-
-            if (inventarioPorEstiba[ub].variedades[varNombre]) {
-                inventarioPorEstiba[ub].variedades[varNombre].tallos = Math.max(0, inventarioPorEstiba[ub].variedades[varNombre].tallos - tallos);
-                inventarioPorEstiba[ub].variedades[varNombre].tabacos = Math.max(0, inventarioPorEstiba[ub].variedades[varNombre].tabacos - tabacos);
-            } else {
-                const keysVar = Object.keys(inventarioPorEstiba[ub].variedades);
-                if (keysVar.length > 0) {
-                    const primeraKey = keysVar[0];
-                    inventarioPorEstiba[ub].variedades[primeraKey].tallos = Math.max(0, inventarioPorEstiba[ub].variedades[primeraKey].tallos - tallos);
-                    inventarioPorEstiba[ub].variedades[primeraKey].tabacos = Math.max(0, inventarioPorEstiba[ub].variedades[primeraKey].tabacos - tabacos);
-                }
-            }
-        }
+    Object.keys(stockCalculado).forEach(ub => {
+        const est = inventarioPorEstiba[ub] = { totalTallos: 0, totalTabacos: 0, variedades: {} };
+        Object.values(stockCalculado[ub]).forEach(l => {
+            est.totalTallos += l.tallos;
+            est.totalTabacos += l.tabacos;
+            const v = est.variedades[l.variedad] = est.variedades[l.variedad] || { tallos: 0, tabacos: 0 };
+            v.tallos += l.tallos;
+            v.tabacos += l.tabacos;
+        });
     });
 
     grid.innerHTML = '';
@@ -176,96 +135,57 @@ window.retirarEstibaCompleta = async function(ubicacion) {
         return;
     }
 
-    const entradas = window.entradasGlobal || [];
-    const salidas = window.salidasGlobal || [];
-
-    const entradasEstiba = entradas.filter(e => e.ubicacion === ubicacion);
-    if (entradasEstiba.length === 0) {
-        alert('Esta estiba no tiene registros activos.');
-        return;
-    }
-
-    const fechaHoy = fechaHoyLocal();
-    const itemsMap = {};
-
-    // Agrupar stock actual de la estiba por bloque, variedad y grado
-    entradasEstiba.forEach(e => {
-        const key = `${e.bloque || 'General'}_${e.variedad || 'General'}_${e.grado || 'General'}`;
-        const tallos = Number(e.totalTallos) || (Number(e.tabacos || 0) * Number(e.tallosPorTabaco || 40)) || 0;
-        const tabacos = Number(e.tabacos) || 0;
-        const tallosPorTabaco = Number(e.tallosPorTabaco) || 40;
-
-        if (!itemsMap[key]) {
-            itemsMap[key] = {
-                bloque: e.bloque || 'General',
-                variedad: e.variedad || 'General',
-                grado: e.grado || 'General',
-                tallos: 0,
-                tabacos: 0,
-                tallosPorTabaco: tallosPorTabaco
-            };
-        }
-        itemsMap[key].tallos += tallos;
-        itemsMap[key].tabacos += tabacos;
-    });
-
-    // Descontar salidas previas de esta estiba
-    salidas.forEach(s => {
-        if (s.ubicacion === ubicacion) {
-            const key = `${s.bloque || 'General'}_${s.variedad || 'General'}_${s.grado || 'General'}`;
-            const tallos = Number(s.totalTallos) || (Number(s.tabacos || 0) * Number(s.tallosPorTabaco || 40)) || 0;
-            const tabacos = Number(s.tabacos) || 0;
-
-            if (itemsMap[key]) {
-                itemsMap[key].tallos = Math.max(0, itemsMap[key].tallos - tallos);
-                itemsMap[key].tabacos = Math.max(0, itemsMap[key].tabacos - tabacos);
-            }
-        }
-    });
-
-    const nuevasSalidas = [];
-    Object.keys(itemsMap).forEach(key => {
-        const item = itemsMap[key];
-        if (item.tallos > 0) {
-            nuevasSalidas.push({
-                id: (Date.now() + Math.random()).toString(),
-                fecha: fechaHoy,
-                ubicacion: ubicacion,
-                bloque: item.bloque,
-                variedad: item.variedad,
-                grado: item.grado,
-                tabacos: item.tabacos,
-                tallosPorTabaco: item.tallosPorTabaco,
-                totalTallos: item.tallos
-            });
-        }
-    });
-
-    if (nuevasSalidas.length === 0) {
+    // Se vacía cada línea (variedad + grado) con el stock calculado por js/stock.js
+    const stock = STOCK.calcular(window.entradasGlobal || [], window.salidasGlobal || []);
+    const lineas = Object.values(stock[ubicacion] || {}).filter(l => l.tallos > 0);
+    if (lineas.length === 0) {
         alert('La estiba ya se encuentra vacía o sin stock disponible.');
         return;
     }
 
-    let salidasGuardadas = JSON.parse(localStorage.getItem('app_salidas') || '[]');
+    const fechaHoy = fechaHoyLocal();
+    const base = Date.now();
+    const nuevasSalidas = lineas.map((l, i) => ({
+        id: `${base}${i}`,
+        fecha: fechaHoy,
+        ubicacion: ubicacion,
+        bloque: [...l.bloques].join(', ') || 'General',
+        variedad: l.variedad,
+        tipo: l.variedad.toLowerCase().includes('freedom') ? 'Rojo' : 'Color',
+        grado: l.grado,
+        tabacos: l.tabacos,
+        tallosPorTabaco: STOCK.tptDe(l),
+        totalTallos: l.tallos
+    }));
 
-    for (const salida of nuevasSalidas) {
-        salidasGuardadas.unshift(salida);
-        try {
-            await fetch('/api/salidas', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(salida)
-            });
-        } catch (err) {
-            console.warn('Backend no disponible al vaciar estiba:', err);
-        }
+    // Se envían juntas: el servidor revisa el stock y guarda todas o ninguna
+    let respuesta;
+    try {
+        respuesta = await fetch('/api/salidas', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(nuevasSalidas)
+        });
+    } catch (err) {
+        alert('Sin conexión con el servidor: la estiba NO se retiró. Inténtalo de nuevo cuando haya señal.');
+        return;
+    }
+    if (!respuesta.ok) {
+        let mensaje = 'No se pudo retirar la estiba.';
+        try { mensaje = (await respuesta.json()).error || mensaje; } catch (e) { /* sin detalle */ }
+        alert(mensaje);
+        cargarDatosSalidas();
+        return;
     }
 
+    const salidasGuardadas = JSON.parse(localStorage.getItem('app_salidas') || '[]');
+    nuevasSalidas.forEach(s => salidasGuardadas.unshift(s));
     localStorage.setItem('app_salidas', JSON.stringify(salidasGuardadas));
 
     alert(`✅ Estiba "${ubicacion}" vaciada exitosamente.`);
     cargarDatosSalidas();
 };
+
 
 // Renderizar tabla de historial de salidas
 function renderizarTablaSalidas(salidas) {

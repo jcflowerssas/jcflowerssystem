@@ -16,12 +16,6 @@ async function leerLista(url, claveLocal) {
 
 const sinDuplicados = lista => Array.from(new Map((lista || []).map(i => [i.id, i])).values());
 
-function cantidades(item) {
-    const tabacos = Math.abs(Number(item.tabacos) || 0);
-    const tallos = Math.abs(Number(item.totalTallos) || (tabacos * Number(item.tallosPorTabaco || 40)) || 0);
-    return { tabacos, tallos };
-}
-
 async function cargarEstibas() {
     const [entradas, salidas] = await Promise.all([
         leerLista('/api/entradas', 'app_entradas'),
@@ -39,41 +33,16 @@ async function cargarEstibas() {
 }
 
 function calcularEstibas(entradas, salidas, ubicaciones) {
-    const mapa = {};
-    const obtener = nombre => (mapa[nombre] = mapa[nombre] || { nombre, lineas: {} });
+    // El stock se calcula en js/stock.js: el mismo cálculo de Salidas, Clientes y el servidor
+    const stock = STOCK.calcular(entradas, salidas);
+    const nombres = [...new Set([...ubicaciones, ...Object.keys(stock)])];   // las ubicaciones configuradas aparecen aunque estén vacías
 
-    ubicaciones.forEach(obtener);
-
-    entradas.forEach(e => {
-        const estiba = obtener(e.ubicacion || 'Sin ubicación');
-        const variedad = e.variedad || 'General';
-        const grado = e.grado || 'Sin grado';
-        const clave = variedad + '|' + grado;
-        const linea = estiba.lineas[clave] = estiba.lineas[clave] || { variedad, grado, tabacos: 0, tallos: 0, bloques: new Set() };
-        const c = cantidades(e);
-        linea.tabacos += c.tabacos;
-        linea.tallos += c.tallos;
-        if (e.bloque) linea.bloques.add(e.bloque);
-    });
-
-    salidas.forEach(s => {
-        const estiba = mapa[s.ubicacion || 'Sin ubicación'];
-        if (!estiba) return;
-        const c = cantidades(s);
-        const exacta = estiba.lineas[(s.variedad || 'General') + '|' + (s.grado || 'Sin grado')];
-        // Si la salida no trae el mismo grado, se descuenta de la misma variedad que aún tenga producto
-        const destino = exacta || Object.values(estiba.lineas).find(l => l.variedad === s.variedad && l.tallos > 0);
-        if (!destino) return;
-        destino.tabacos = Math.max(0, destino.tabacos - c.tabacos);
-        destino.tallos = Math.max(0, destino.tallos - c.tallos);
-    });
-
-    return Object.values(mapa).map(e => {
-        const lineas = Object.values(e.lineas).filter(l => l.tallos > 0).sort((a, b) => b.tallos - a.tallos);
+    return nombres.map(nombre => {
+        const lineas = Object.values(stock[nombre] || {}).filter(l => l.tallos > 0).sort((a, b) => b.tallos - a.tallos);
         const total = k => lineas.reduce((s, l) => s + l[k], 0);
         const tallosRojo = lineas.filter(l => normalizar(l.variedad).includes('freedom')).reduce((s, l) => s + l.tallos, 0);
         return {
-            nombre: e.nombre,
+            nombre,
             lineas,
             totalTabacos: total('tabacos'),
             totalTallos: total('tallos'),

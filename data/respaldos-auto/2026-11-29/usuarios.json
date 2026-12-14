@@ -1,0 +1,22 @@
+[
+  {
+    "id": "42ddbd78-caf9-45c3-ab33-1e40d704813d",
+    "nombre": "Stiven Vela",
+    "usuario": "stiven.vela",
+    "hash": "scrypt$23672982b5bb2fe29397ac7689a01df7$842cbde38d7af7643b67330b4d718291b207a13d3816c06f16d67decc51106537ecae705c124d5e833f92a3db9d72971b1a1b5f778e30b356b95f620f44409cf",
+    "rol": "admin",
+    "activo": true,
+    "secciones": [
+      "inventario",
+      "salidas",
+      "estibas",
+      "clientes",
+      "incompletos",
+      "recogida",
+      "envivo",
+      "cortadores",
+      "produccion",
+      "configuracion"
+    ]
+  }
+]

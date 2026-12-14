@@ -1,6 +1,8 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs');
+// Cálculo de stock compartido con el navegador (public/js/stock.js)
+const STOCK = require('./public/js/stock.js');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -116,6 +118,28 @@ function guardarJSON(nombreArchivo, datos) {
 }
 
 
+// Normaliza una entrada o salida (mismos campos y valores por defecto de siempre)
+function normalizarMovimiento(b, id) {
+    return {
+        ...b,
+        id,
+        fecha: b.fecha || fechaHoyColombia(),
+        ubicacion: b.ubicacion || '',
+        bloque: b.bloque || '',
+        variedad: b.variedad || '',
+        grado: b.grado || '',
+        tabacos: Number(b.tabacos) || 0,
+        tallosPorTabaco: Number(b.tallosPorTabaco) || 40,
+        totalTallos: Number(b.totalTallos) || (Number(b.tabacos || 0) * Number(b.tallosPorTabaco || 40))
+    };
+}
+
+const MAX_TABACOS = 60;
+const numeroEstiba = u => {
+    const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)\s*$/i);
+    return m && +m[1] >= 1 && +m[1] <= 21 ? +m[1] : 0;
+};
+
 // ==========================================
 // 1. ENDPOINTS DE ENTRADAS (/api/entradas)
 // ==========================================
@@ -124,23 +148,41 @@ app.get('/api/entradas', (req, res) => {
     res.json(entradas);
 });
 
+// Si el id ya existe se reemplaza (así reenviar una entrada no la duplica ni suma el inventario dos veces)
 app.post('/api/entradas', (req, res) => {
-    const entradas = leerJSON(ARCHIVOS.entradas);
-    const nuevaEntrada = {
-        ...req.body,
-        id: req.body.id || Date.now().toString(),
-        fecha: req.body.fecha || fechaHoyColombia(),
-        ubicacion: req.body.ubicacion || '',
-        bloque: req.body.bloque || '',
-        variedad: req.body.variedad || '',
-        grado: req.body.grado || '',
-        tabacos: Number(req.body.tabacos) || 0,
-        tallosPorTabaco: Number(req.body.tallosPorTabaco) || 40,
-        totalTallos: Number(req.body.totalTallos) || (Number(req.body.tabacos || 0) * Number(req.body.tallosPorTabaco || 40))
-    };
+    const { ajuste, ...b } = req.body || {};
+    const nuevaEntrada = normalizarMovimiento(b, b.id ? String(b.id) : Date.now().toString());
+    const entradas = leerJSON(ARCHIVOS.entradas).filter(e => String(e.id) !== nuevaEntrada.id);
+    const salidasAntes = leerJSON(ARCHIVOS.salidas);
+    const salidas = [...salidasAntes];
+
+    // Editar contenido: se da de baja la línea anterior (queda marcada como "Ajuste") y entra la corregida
+    if (ajuste) {
+        const problema = STOCK.validar(STOCK.calcular(entradas, salidas), [ajuste]);
+        if (problema) return res.status(409).json({ error: problema.mensaje });
+        salidas.unshift(normalizarMovimiento({ ...ajuste, motivo: 'Ajuste' }, nuevaEntrada.id + '-aj'));
+    }
+
+    // Límite de tabacos por estiba
+    const n = numeroEstiba(nuevaEntrada.ubicacion);
+    if (n) {
+        const actual = Object.entries(STOCK.calcular(entradas, salidas))
+            .filter(([u]) => numeroEstiba(u) === n)
+            .flatMap(([, lineas]) => Object.values(lineas))
+            .reduce((t, l) => t + l.tabacos, 0);
+        if (actual + nuevaEntrada.tabacos > MAX_TABACOS) {
+            return res.status(409).json({ error: `La estiba ${n} admite máximo ${MAX_TABACOS} tabacos. Caben ${Math.max(0, MAX_TABACOS - actual)} más.` });
+        }
+    }
 
     entradas.unshift(nuevaEntrada);
-    guardarJSON(ARCHIVOS.entradas, entradas);
+    if (ajuste) guardarJSON(ARCHIVOS.salidas, salidas);
+    try {
+        guardarJSON(ARCHIVOS.entradas, entradas);
+    } catch (error) {
+        if (ajuste) guardarJSON(ARCHIVOS.salidas, salidasAntes);
+        throw error;
+    }
     res.status(201).json({ success: true, data: nuevaEntrada });
 });
 
@@ -160,24 +202,27 @@ app.get('/api/salidas', (req, res) => {
     res.json(salidas);
 });
 
+// Acepta UNA salida o una LISTA de salidas (se guardan todas o ninguna).
+// El servidor revisa que haya stock en la estiba + variedad + grado exactos; si no alcanza responde 409.
+// Si el id ya existe se reemplaza (no se descuenta dos veces).
 app.post('/api/salidas', (req, res) => {
-    const salidas = leerJSON(ARCHIVOS.salidas);
-    const nuevaSalida = {
-        ...req.body,
-        id: req.body.id || Date.now().toString(),
-        fecha: req.body.fecha || fechaHoyColombia(),
-        ubicacion: req.body.ubicacion || '',
-        bloque: req.body.bloque || '',
-        variedad: req.body.variedad || '',
-        grado: req.body.grado || '',
-        tabacos: Number(req.body.tabacos) || 0,
-        tallosPorTabaco: Number(req.body.tallosPorTabaco) || 40,
-        totalTallos: Number(req.body.totalTallos) || (Number(req.body.tabacos || 0) * Number(req.body.tallosPorTabaco || 40))
-    };
+    const cuerpo = Array.isArray(req.body) ? req.body : [req.body || {}];
+    if (!cuerpo.length || cuerpo.length > 200) return res.status(400).json({ error: 'Envía entre 1 y 200 salidas.' });
 
-    salidas.unshift(nuevaSalida);
-    guardarJSON(ARCHIVOS.salidas, salidas);
-    res.status(201).json({ success: true, data: nuevaSalida });
+    const base = Date.now();
+    const nuevas = cuerpo.map((b, i) => normalizarMovimiento(b || {}, b && b.id ? String(b.id) : `${base}${i}`));
+    if (nuevas.some(n => n.totalTallos <= 0)) {
+        return res.status(400).json({ error: 'Cada salida debe tener una cantidad mayor que cero.' });
+    }
+
+    const ids = new Set(nuevas.map(n => n.id));
+    const otras = leerJSON(ARCHIVOS.salidas).filter(s => !ids.has(String(s.id)));
+    const problema = STOCK.validar(STOCK.calcular(leerJSON(ARCHIVOS.entradas), otras), nuevas);
+    if (problema) return res.status(409).json({ error: problema.mensaje, detalle: problema });
+
+    nuevas.forEach(n => otras.unshift(n));
+    guardarJSON(ARCHIVOS.salidas, otras);
+    res.status(201).json({ success: true, data: Array.isArray(req.body) ? nuevas : nuevas[0] });
 });
 
 app.delete('/api/salidas/:id', (req, res) => {
@@ -185,6 +230,73 @@ app.delete('/api/salidas/:id', (req, res) => {
     salidas = salidas.filter(s => String(s.id) !== String(req.params.id));
     guardarJSON(ARCHIVOS.salidas, salidas);
     res.json({ success: true, message: 'Salida eliminada' });
+});
+
+
+// ==========================================
+// 2b. DESPACHOS: remisión + sus salidas en UNA sola operación (/api/despachos)
+// ==========================================
+// Crea o edita una remisión y rehace sus salidas de inventario de forma atómica:
+//  - revisa que el número de remisión no esté repetido (409 + sugiere el siguiente),
+//  - revisa que haya stock (lo que ya había salido en esta misma remisión cuenta como disponible),
+//  - guarda salidas y remisión juntas; si algo falla se deja todo como estaba.
+function siguienteNumeroRemision(remisiones) {
+    const max = remisiones.reduce((m, r) => Math.max(m, parseInt(String(r.numero).replace(/\D/g, '')) || 0), 0);
+    return String(max + 1);
+}
+
+app.post('/api/despachos', (req, res) => {
+    const r = req.body || {};
+    const id = r.id ? String(r.id) : Date.now().toString();
+    const numero = String(r.numero || '').trim();
+    if (!numero) return res.status(400).json({ error: 'Escribe el número de la remisión.' });
+    if (!r.cliente || !String(r.cliente.nombre || '').trim()) return res.status(400).json({ error: 'Falta el cliente.' });
+    if (!Array.isArray(r.lineas) || !r.lineas.length || r.lineas.length > 200) return res.status(400).json({ error: 'Agrega al menos un producto a despachar.' });
+
+    const lineas = [];
+    for (const l of r.lineas) {
+        const tabacos = Math.floor(Number(l && l.tabacos));
+        const tpt = Number(l && l.tallosPorTabaco) || 40;
+        if (!l || !l.ubicacion || !l.variedad || !l.grado || !(tabacos > 0)) {
+            return res.status(400).json({ error: 'Cada línea necesita estiba, variedad, grado y una cantidad mayor que cero.' });
+        }
+        lineas.push({
+            ubicacion: String(l.ubicacion), variedad: String(l.variedad), grado: String(l.grado),
+            bloque: l.bloque || 'General', tabacos, tallosPorTabaco: tpt, totalTallos: tabacos * tpt
+        });
+    }
+
+    const remisiones = leerJSON(ARCHIVOS.remisiones);
+    if (remisiones.some(x => String(x.numero) === numero && String(x.id) !== id)) {
+        return res.status(409).json({ error: `Ya existe la remisión No. ${numero}. Usa otro número.`, siguiente: siguienteNumeroRemision(remisiones) });
+    }
+
+    const salidasAntes = leerJSON(ARCHIVOS.salidas);
+    const otras = salidasAntes.filter(s => String(s.remisionId) !== id);   // al editar, lo de esta remisión vuelve a estar disponible
+    const problema = STOCK.validar(STOCK.calcular(leerJSON(ARCHIVOS.entradas), otras), lineas);
+    if (problema) return res.status(409).json({ error: problema.mensaje, detalle: problema });
+
+    const fecha = r.fecha || fechaHoyColombia();
+    const nuevasSalidas = lineas.map((l, i) => ({
+        id: `${id}-s${i}`, fecha, ubicacion: l.ubicacion, bloque: l.bloque, variedad: l.variedad,
+        tipo: l.variedad.toLowerCase().includes('freedom') ? 'Rojo' : 'Color',
+        grado: l.grado, tabacos: l.tabacos, tallosPorTabaco: l.tallosPorTabaco, totalTallos: l.totalTallos,
+        cliente: String(r.cliente.nombre), remisionId: id, remision: numero
+    }));
+    const remision = {
+        ...r, id, numero, fecha, lineas,
+        totalTabacos: lineas.reduce((t, l) => t + l.tabacos, 0),
+        totalTallos: lineas.reduce((t, l) => t + l.totalTallos, 0)
+    };
+
+    try {
+        guardarJSON(ARCHIVOS.salidas, [...nuevasSalidas, ...otras]);
+        guardarJSON(ARCHIVOS.remisiones, [remision, ...remisiones.filter(x => String(x.id) !== id)]);
+    } catch (error) {
+        try { guardarJSON(ARCHIVOS.salidas, salidasAntes); } catch (e) { console.error('No se pudo revertir las salidas:', e.message); }
+        throw error;
+    }
+    res.status(201).json({ success: true, data: remision, salidas: nuevasSalidas });
 });
 
 
@@ -250,6 +362,9 @@ app.post('/api/configuracion', (req, res) => {
     app.post(`/api/${nombre}`, (req, res) => {
         const lista = leerJSON(ARCHIVOS[nombre]);
         const registro = { ...req.body, id: req.body.id || Date.now().toString() };
+        if (nombre === 'remisiones' && registro.numero !== undefined && lista.some(r => String(r.numero) === String(registro.numero) && String(r.id) !== String(registro.id))) {
+            return res.status(409).json({ error: `Ya existe la remisión No. ${registro.numero}. Usa otro número.`, siguiente: siguienteNumeroRemision(lista) });
+        }
         const resto = lista.filter(r => String(r.id) !== String(registro.id));
         resto.unshift(registro);
         guardarJSON(ARCHIVOS[nombre], resto);

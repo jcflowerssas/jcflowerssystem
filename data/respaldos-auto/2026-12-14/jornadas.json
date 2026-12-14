@@ -1,0 +1,80 @@
+[
+  {
+    "id": "2026-11-28",
+    "fecha": "2026-11-28",
+    "inicio": "06:00",
+    "fin": "16:00",
+    "pausas": [
+      {
+        "desde": "10:00",
+        "hasta": "10:30"
+      }
+    ],
+    "cortadoras": [
+      {
+        "nombre": "Ivanna Flores",
+        "mesa": "1",
+        "etiqueta": "1",
+        "corte": "color",
+        "variedad": "High Bonita",
+        "bloque": "Bloque 2",
+        "inicio": ""
+      },
+      {
+        "nombre": "Andrea Moreno",
+        "mesa": "2",
+        "etiqueta": "2",
+        "corte": "rojo",
+        "variedad": "Freedom (Rojo)",
+        "bloque": "Bloque 2",
+        "inicio": ""
+      },
+      {
+        "nombre": "Beatriz Jaime",
+        "mesa": "3",
+        "etiqueta": "3",
+        "corte": "color",
+        "variedad": "Deep Purple",
+        "bloque": "Bloque 2",
+        "inicio": ""
+      },
+      {
+        "nombre": "Jose Arevalo",
+        "mesa": "4",
+        "etiqueta": "4",
+        "corte": "color",
+        "variedad": "Frutteto",
+        "bloque": "Bloque 2",
+        "inicio": ""
+      },
+      {
+        "nombre": "Luz Marina R.",
+        "mesa": "5",
+        "etiqueta": "5",
+        "corte": "color",
+        "variedad": "Ligth House",
+        "bloque": "Bloque 2",
+        "inicio": ""
+      },
+      {
+        "nombre": "Vanesa Santana",
+        "mesa": "6",
+        "etiqueta": "6",
+        "corte": "color",
+        "variedad": "New Face",
+        "bloque": "Bloque 2",
+        "inicio": ""
+      },
+      {
+        "nombre": "Erisinda Guacaneme",
+        "mesa": "7",
+        "etiqueta": "7",
+        "corte": "color",
+        "variedad": "Pink Floyd",
+        "bloque": "Bloque 2",
+        "inicio": ""
+      }
+    ],
+    "cerrada": false
+  }
+]

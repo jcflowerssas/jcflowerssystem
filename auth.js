@@ -20,6 +20,25 @@ const SECCIONES = [
 const IDS = SECCIONES.map(s => s.id);
 const SOLO_ADMIN_PAGINAS = ['diagnostico.html'];
 const SOLO_ADMIN_API = ['/api/usuarios', '/api/respaldo'];
+// Qué secciones pueden LEER y ESCRIBIR cada recurso de la API (el administrador puede todo).
+// Las lecturas son más amplias porque varias pantallas consultan datos de apoyo (por ejemplo,
+// Salidas necesita las entradas para calcular el stock); las escrituras son estrictas.
+// '*' = cualquier usuario con alguna sección. Un recurso que no esté aquí solo lo usa el administrador.
+const PERMISOS_API = {
+    entradas:      { leer: ['inventario', 'salidas', 'estibas', 'clientes', 'produccion', 'incompletos'], escribir: ['inventario', 'incompletos'] },
+    salidas:       { leer: ['inventario', 'salidas', 'estibas', 'clientes', 'produccion'],                escribir: ['salidas', 'clientes'] },
+    despachos:     { leer: [],                                                                           escribir: ['clientes'] },
+    clientes:      { leer: ['clientes'],                                                                 escribir: ['clientes'] },
+    remisiones:    { leer: ['clientes', 'salidas'],                                                      escribir: ['clientes'] },
+    incompletos:   { leer: ['incompletos', 'inventario', 'envivo', 'recogida'],                          escribir: ['incompletos', 'inventario', 'envivo', 'recogida'] },
+    cortes:        { leer: ['cortadores', 'envivo', 'produccion'],                                       escribir: ['cortadores', 'envivo'] },
+    cortadores:    { leer: ['cortadores', 'configuracion'],                                              escribir: ['configuracion'] },
+    configuracion: { leer: '*',                                                                          escribir: ['configuracion'] },
+    jornadas:      { leer: ['recogida', 'envivo'],                                                       escribir: ['recogida', 'envivo'] },
+    recogidas:     { leer: ['recogida', 'envivo'],                                                       escribir: ['recogida', 'envivo'] },
+    eventos:       { leer: ['recogida', 'envivo'],                                                       escribir: ['recogida', 'envivo'] },
+    metas:         { leer: ['recogida', 'envivo'],                                                       escribir: ['envivo'] }
+};
 const DURACION_SESION_MS = 30 * 24 * 60 * 60 * 1000; // 30 días (celulares de la finca)
 const COOKIE = 'jc_sesion';
 
@@ -86,6 +105,15 @@ module.exports = function instalarAuth(app, { DATA_DIR, express }) {
     const publico = u => ({ id: u.id, nombre: u.nombre, usuario: u.usuario, rol: u.rol, activo: u.activo, secciones: u.rol === 'admin' ? IDS.slice() : (u.secciones || []).filter(s => IDS.includes(s)) });
     const puedeVer = (u, id) => u.rol === 'admin' || (u.secciones || []).includes(id);
     const tieneAlgo = u => u.rol === 'admin' || (u.secciones || []).some(s => IDS.includes(s));
+    // ¿Puede este usuario usar este recurso de la API con este método?
+    function puedeUsarRecurso(u, recurso, metodo) {
+        if (u.rol === 'admin') return true;
+        const regla = PERMISOS_API[recurso];
+        if (!regla) return false;
+        const lectura = metodo === 'GET' || metodo === 'HEAD';
+        const permitidas = lectura ? regla.leer : regla.escribir;
+        return permitidas === '*' || (u.secciones || []).some(s => permitidas.includes(s));
+    }
 
     // ---------- Frenar intentos de adivinar contraseñas ----------
     const fallos = new Map(); // clave "ip|usuario" -> { n, hasta }
@@ -113,6 +141,10 @@ module.exports = function instalarAuth(app, { DATA_DIR, express }) {
             if (!req.usuario) return res.status(401).json({ error: 'Debes iniciar sesión.' });
             if (!tieneAlgo(req.usuario)) return res.status(403).json({ error: 'Tu usuario no tiene secciones asignadas.' });
             if (SOLO_ADMIN_API.some(r => p === r || p.startsWith(r + '/')) && req.usuario.rol !== 'admin') return res.status(403).json({ error: 'Solo el administrador puede hacer esto.' });
+            const recurso = p.split('/')[2];
+            if (!SOLO_ADMIN_API.some(r => p === r || p.startsWith(r + '/')) && !puedeUsarRecurso(req.usuario, recurso, req.method)) {
+                return res.status(403).json({ error: 'Tu usuario no tiene permiso para esta operación.' });
+            }
             return next();
         }
 
