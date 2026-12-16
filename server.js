@@ -136,9 +136,14 @@ function normalizarMovimiento(b, id) {
 
 const MAX_TABACOS = 60;
 const numeroEstiba = u => {
-    const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)\s*$/i);
+    const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)(?!\d)/i);
     return m && +m[1] >= 1 && +m[1] <= 21 ? +m[1] : 0;
 };
+
+const tabacosEnEstiba = (entradas, salidas, n) => Object.entries(STOCK.calcular(entradas, salidas))
+    .filter(([u]) => numeroEstiba(u) === n)
+    .flatMap(([, lineas]) => Object.values(lineas))
+    .reduce((t, l) => t + l.tabacos, 0);
 
 // ==========================================
 // 1. ENDPOINTS DE ENTRADAS (/api/entradas)
@@ -186,10 +191,27 @@ app.post('/api/entradas', (req, res) => {
     res.status(201).json({ success: true, data: nuevaEntrada });
 });
 
+// Anular un ingreso: no se permite si de ese producto ya salió (el inventario quedaría en negativo).
+// Si era un ajuste, también se anula su salida ligada y la línea vuelve a como estaba.
 app.delete('/api/entradas/:id', (req, res) => {
-    let entradas = leerJSON(ARCHIVOS.entradas);
-    entradas = entradas.filter(e => String(e.id) !== String(req.params.id));
-    guardarJSON(ARCHIVOS.entradas, entradas);
+    const id = String(req.params.id);
+    const entradas = leerJSON(ARCHIVOS.entradas);
+    const salidas = leerJSON(ARCHIVOS.salidas);
+    const quitar = entradas.find(e => String(e.id) === id);
+    const devuelve = salidas.find(s => String(s.id) === id + '-aj');
+    const restantes = entradas.filter(e => String(e.id) !== id);
+    const salidasNuevas = salidas.filter(s => String(s.id) !== id + '-aj');
+    if (quitar) {
+        const linea = (STOCK.calcular(entradas, salidas)[quitar.ubicacion || 'Sin ubicación'] || {})[STOCK.claveLinea(quitar.variedad, quitar.grado)];
+        const esperado = (linea ? linea.tabacos : 0) - quitar.tabacos + (devuelve ? Number(devuelve.tabacos) || 0 : 0);
+        if (esperado < 0) return res.status(409).json({ error: 'De este ingreso ya salió producto. Anula primero esas salidas.' });
+        const n = numeroEstiba(quitar.ubicacion);
+        if (devuelve && n && tabacosEnEstiba(restantes, salidasNuevas, n) > MAX_TABACOS) {
+            return res.status(409).json({ error: `Restaurar lo anterior pasaría de ${MAX_TABACOS} tabacos en la estiba ${n}.` });
+        }
+    }
+    if (devuelve) guardarJSON(ARCHIVOS.salidas, salidasNuevas);
+    guardarJSON(ARCHIVOS.entradas, restantes);
     res.json({ success: true, message: 'Entrada eliminada' });
 });
 
@@ -225,10 +247,21 @@ app.post('/api/salidas', (req, res) => {
     res.status(201).json({ success: true, data: Array.isArray(req.body) ? nuevas : nuevas[0] });
 });
 
+// Anular una salida devuelve el producto a la estiba: se revisa que no pase del límite.
 app.delete('/api/salidas/:id', (req, res) => {
-    let salidas = leerJSON(ARCHIVOS.salidas);
-    salidas = salidas.filter(s => String(s.id) !== String(req.params.id));
-    guardarJSON(ARCHIVOS.salidas, salidas);
+    const id = String(req.params.id);
+    if (id.endsWith('-aj')) return res.status(409).json({ error: 'Esta salida es parte de un ajuste. Anula el ingreso del ajuste.' });
+    const salidas = leerJSON(ARCHIVOS.salidas);
+    const quitar = salidas.find(s => String(s.id) === id);
+    const restantes = salidas.filter(s => String(s.id) !== id);
+    const n = quitar && numeroEstiba(quitar.ubicacion);
+    if (n) {
+        const entradas = leerJSON(ARCHIVOS.entradas);
+        if (tabacosEnEstiba(entradas, restantes, n) > MAX_TABACOS) {
+            return res.status(409).json({ error: `Devolver este producto pasaría de ${MAX_TABACOS} tabacos en la estiba ${n}.` });
+        }
+    }
+    guardarJSON(ARCHIVOS.salidas, restantes);
     res.json({ success: true, message: 'Salida eliminada' });
 });
 

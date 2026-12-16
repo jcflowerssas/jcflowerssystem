@@ -4,7 +4,7 @@ const { X, Search, PackagePlus, LogOut, Pencil } = LucideReact;
 const MAX = 60, VINO = '#9F1239';
 const VARIEDADES = ['Freedom Exportable','Freedom Nacional','Color Exportable','Color Nacional','Devoluciones','Amarillo','Deep Purple','Frutteto','High Bonita','Mondial','New Face','Pink Floyd','Vendela'];
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-const nEstiba = u => { const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)\s*$/i); return m && +m[1] >= 1 && +m[1] <= 21 ? +m[1] : 0; };
+const nEstiba = u => { const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)(?!\d)/i); return m && +m[1] >= 1 && +m[1] <= 21 ? +m[1] : 0; };
 const nf = n => Number(n || 0).toLocaleString('es-CO');
 const esRojo = v => norm(v).includes('freedom');
 
@@ -51,8 +51,8 @@ function Puerta({ x }) {
     </g>);
 }
 
-async function api(url, body) {
-  const r = await fetch(url, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function api(url, body, method) {
+  const r = await fetch(url, (body || method) ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined } : undefined);
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `El servidor respondió ${r.status}`);
   return j;
@@ -135,14 +135,51 @@ function Panel({ e, listas, cerrar, recargar }) {
     </div>);
 }
 
+function Movimientos({ mov, q, recargar }) {
+  const [tipo, setTipo] = useState('todos'), [max, setMax] = useState(30), [msg, setMsg] = useState('');
+  const filas = [
+    ...mov.e.map(m => ({ ...m, ent: true, clase: m.motivo === 'Ajuste' ? 'Ajuste (ingreso)' : 'Ingreso' })),
+    ...mov.s.map(m => ({ ...m, ent: false, clase: m.motivo === 'Ajuste' ? 'Ajuste (salida)' : 'Salida' }))
+  ].filter(m => (tipo === 'todos' || (tipo === 'ingresos') === m.ent) && norm([m.ubicacion, m.variedad, m.grado, m.bloque].join(' ')).includes(norm(q)))
+    .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)) || (Number(b.id.split('-')[0]) || 0) - (Number(a.id.split('-')[0]) || 0));
+  const anular = async m => {
+    if (!window.confirm(`¿Anular ${m.clase.toLowerCase()} de ${m.tabacos} tabacos (${m.variedad}) en ${m.ubicacion}?`)) return;
+    try { await api(`/api/${m.ent ? 'entradas' : 'salidas'}/${encodeURIComponent(m.id)}`, null, 'DELETE'); setMsg('Movimiento anulado.'); await recargar(); }
+    catch (e) { setMsg(e.message); }
+  };
+  const accion = m => m.remisionId ? <span className="text-xs text-slate-500">Remisión {m.remision}</span>
+    : String(m.id).endsWith('-aj') ? <span className="text-xs text-slate-500">Se anula desde el ingreso del ajuste</span>
+    : <button onClick={() => anular(m)} className="text-xs font-bold px-2 py-1 rounded-lg border" style={{ color: VINO, borderColor: VINO }}>Anular</button>;
+  return (
+    <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div><h3 className="font-bold" style={{ color: '#163827' }}>Ingresos y salidas</h3><p className="text-xs text-slate-500">Si te equivocaste, anula el movimiento y regístralo de nuevo. Usa el buscador de arriba para filtrar.</p></div>
+        <select className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white font-semibold" value={tipo} onChange={ev => setTipo(ev.target.value)}><option value="todos">Todos</option><option value="ingresos">Ingresos</option><option value="salidas">Salidas</option></select>
+      </div>
+      <p role="status" className="text-sm font-semibold">{msg}</p>
+      <div className="overflow-x-auto"><table className="w-full text-sm min-w-[720px]">
+        <thead><tr className="text-left text-xs text-slate-500 border-b">{['Fecha', 'Movimiento', 'Estiba', 'Variedad', 'Grado', 'Bloque', 'Tabacos', 'Tallos', ''].map(h => <th key={h} className="py-2 pr-3 font-semibold">{h}</th>)}</tr></thead>
+        <tbody>{filas.slice(0, max).map(m => (
+          <tr key={(m.ent ? 'e' : 's') + m.id} className="border-b border-slate-100">
+            <td className="py-2 pr-3 whitespace-nowrap">{m.fecha}</td>
+            <td className="pr-3 font-bold whitespace-nowrap" style={{ color: m.ent ? '#2c6d4d' : VINO }}>{m.clase}</td>
+            <td className="pr-3">{m.ubicacion}</td><td className="pr-3">{m.variedad}</td><td className="pr-3">{m.grado}</td><td className="pr-3">{m.bloque}</td>
+            <td className="pr-3 font-bold">{nf(m.tabacos)}</td><td className="pr-3">{nf(m.totalTallos)}</td><td className="text-right">{accion(m)}</td>
+          </tr>))}</tbody>
+      </table></div>
+      {!filas.length && <p className="text-sm text-slate-500">No hay movimientos con ese filtro.</p>}
+      {filas.length > max && <button className="text-sm font-bold underline" onClick={() => setMax(max + 30)}>Ver 30 más ({filas.length - max} restantes)</button>}
+    </section>);
+}
+
 function App() {
-  const [datos, setDatos] = useState(null);
+  const [datos, setDatos] = useState(null), [mov, setMov] = useState({ e: [], s: [] });
   const [listas, setListas] = useState({});
   const [q, setQ] = useState(''), [filtro, setFiltro] = useState('todas');
   const [sel, setSel] = useState(0), [tip, setTip] = useState(null);
   const [error, setError] = useState('');
   const recargar = async () => {
-    try { const [a, b] = await Promise.all([api('/api/entradas'), api('/api/salidas')]); setDatos(STOCK.calcular(a, b)); setError(''); }
+    try { const [a, b] = await Promise.all([api('/api/entradas'), api('/api/salidas')]); setDatos(STOCK.calcular(a, b)); setMov({ e: a, s: b }); setError(''); }
     catch (e) { setError('No se pudo leer el inventario. Revisa la conexión y recarga la página.'); }
   };
   useEffect(() => { recargar(); obtenerListasConfiguracion().then(setListas); const t = setInterval(recargar, 30000); return () => clearInterval(t); }, []);
@@ -151,7 +188,7 @@ function App() {
   const estibas = Array.from({ length: 21 }, (_, i) => {
     const n = i + 1;
     const lineas = Object.entries(datos).filter(([u]) => nEstiba(u) === n).flatMap(([ubicacion, v]) => Object.values(v).filter(l => l.tabacos > 0).map(l => ({ ...l, ubicacion, bloques: [...l.bloques] })));
-    return { n, lineas, nombre: (listas.ubicaciones || []).find(u => nEstiba(u) === n) || `Estiba ${n}`, tabacos: lineas.reduce((s, l) => s + l.tabacos, 0), tallos: lineas.reduce((s, l) => s + l.tallos, 0) };
+    return { n, lineas, nombre: (listas.ubicaciones || []).find(u => norm(u) === `estiba ${n}`) || `Estiba ${n}`, tabacos: lineas.reduce((s, l) => s + l.tabacos, 0), tallos: lineas.reduce((s, l) => s + l.tallos, 0) };
   });
   const fuera = Object.entries(datos).filter(([u, v]) => !nEstiba(u) && Object.values(v).some(l => l.tabacos > 0)).map(([u]) => u);
   const coincide = e => (filtro === 'todas' || (filtro === 'stock') === (e.tabacos > 0)) &&
@@ -204,6 +241,7 @@ function App() {
         {estibas.filter(coincide).map(e => <li key={e.n}><button onClick={() => setSel(e.n)} className="w-full h-full text-left bg-white border rounded-xl p-3" style={{ borderColor: e.tabacos ? '#2c6d4d' : '#e2e8f0' }}>
           <b className="text-sm">Estiba {e.n}</b><div className="text-xs text-slate-500 truncate">{[...new Set(e.lineas.map(l => l.variedad))].join(', ') || 'Vacía'}</div><div className="text-sm font-bold">{e.tabacos}/{MAX}</div></button></li>)}
       </ul>
+      <Movimientos mov={mov} q={q} recargar={recargar} />
       {!estibas.some(coincide) && <p className="text-sm text-slate-500">No hay estibas que coincidan. Borra la búsqueda o cambia el filtro.</p>}
       {sel > 0 && <Panel key={sel} e={estibas[sel - 1]} listas={listas} cerrar={() => setSel(0)} recargar={recargar} />}
     </div>);
