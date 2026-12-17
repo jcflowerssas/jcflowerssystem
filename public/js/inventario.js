@@ -1,7 +1,7 @@
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+    // Primero se leen los datos del servidor y después se dibuja, para que tabla y resumen usen lo mismo
+    await Promise.all([cargarEntradas(), cargarSalidas()]);
     cargarInventario();
-    cargarEntradas();
-    cargarSalidas();
 });
 
 function normalizarTexto(txt) {
@@ -123,8 +123,7 @@ window.eliminarEntrada = async function(id) {
     }
     const entradasGuardadas = JSON.parse(localStorage.getItem('app_entradas') || '[]').filter(e => String(e.id) !== String(id));
     localStorage.setItem('app_entradas', JSON.stringify(entradasGuardadas));
-    window.entradasGlobal = entradasGuardadas;
-    renderizarEntradas();
+    await cargarEntradas();   // vuelve a leer del servidor (si falla, usa la copia local ya filtrada)
     cargarInventario();
 };
 
@@ -267,123 +266,44 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('filtro-grado')?.addEventListener('change', refrescar);
 });
 
+// Resumen y consolidado: salen de STOCK.calcular (js/stock.js), el mismo cálculo de Estibas
+const sinDuplicadosPorId = lista => Array.from(new Map((Array.isArray(lista) ? lista : []).map(i => [i.id, i])).values());
+
 window.actualizarTablaResumen = async function() {
-    let entradas = [];
-    let salidas = [];
-
-    try {
-        const [resE, resS] = await Promise.all([
-            fetch('/api/entradas'),
-            fetch('/api/salidas')
-        ]);
-        if (resE.ok) entradas = await resE.json();
-        if (resS.ok) salidas = await resS.json();
-    } catch (e) {
-        entradas = JSON.parse(localStorage.getItem('app_entradas') || '[]');
-        salidas = JSON.parse(localStorage.getItem('app_salidas') || '[]');
+    if (typeof STOCK === 'undefined') {
+        console.error('Falta cargar js/stock.js antes de inventario.js');
+        return;
     }
+    const entradas = sinDuplicadosPorId(window.entradasGlobal);
+    const salidas = sinDuplicadosPorId(window.salidasGlobal);
+    const stock = STOCK.calcular(entradas, salidas);
 
-    // ⭐ ELIMINAR DUPLICADOS POR ID PARA EVITAR CONTEOS DOBLES
-    entradas = Array.from(new Map(entradas.map(item => [item.id, item])).values());
-    salidas = Array.from(new Map(salidas.map(item => [item.id, item])).values());
-
-    const resumen = {
-        rojo: { 
-            g50_tallos: 0, g50_tabacos: 0, 
-            g40_tallos: 0, g40_tabacos: 0, 
-            nac_tallos: 0, nac_tabacos: 0, 
-            dev_tallos: 0, dev_tabacos: 0,
-            totalTallos: 0, totalTabacos: 0 
-        },
-        color: { 
-            g50_tallos: 0, g50_tabacos: 0, 
-            g40_tallos: 0, g40_tabacos: 0, 
-            nac_tallos: 0, nac_tabacos: 0, 
-            dev_tallos: 0, dev_tabacos: 0,
-            totalTallos: 0, totalTabacos: 0 
-        }
-    };
-
-    const procesarMovimiento = (item, esResta = false) => {
-        const tallos = Number(item.totalTallos) || (Number(item.tabacos || 0) * Number(item.tallosPorTabaco || 40)) || 0;
-        const tabacos = Number(item.tabacos) || 0;
-
-        if (tallos <= 0) return;
-
-        const tipo = (item.tipo || '').toLowerCase();
-        const variedad = (item.variedad || '').toLowerCase();
-        const grado = (item.grado || '').trim().toLowerCase();
-        const ubicacion = (item.ubicacion || item.estibaOrigen || '').toLowerCase();
-
-        const esRojo = variedad.includes('freedom') || tipo === 'rojo';
-        const cat = esRojo ? resumen.rojo : resumen.color;
-
-        const multiplicador = esResta ? -1 : 1;
-
-        if (ubicacion.includes('devolución') || ubicacion.includes('devoluciones') || grado.includes('devolución')) {
-            cat.dev_tallos += (tallos * multiplicador);
-            cat.dev_tabacos += (tabacos * multiplicador);
-        } else if (grado.includes('50')) {
-            cat.g50_tallos += (tallos * multiplicador);
-            cat.g50_tabacos += (tabacos * multiplicador);
-        } else if (grado.includes('40')) {
-            cat.g40_tallos += (tallos * multiplicador);
-            cat.g40_tabacos += (tabacos * multiplicador);
-        } else {
-            cat.nac_tallos += (tallos * multiplicador);
-            cat.nac_tabacos += (tabacos * multiplicador);
-        }
-
-        cat.totalTallos += (tallos * multiplicador);
-        cat.totalTabacos += (tabacos * multiplicador);
-    };
-
-    if (Array.isArray(entradas)) {
-        entradas.forEach(item => procesarMovimiento(item, false));
-    }
-
-    if (Array.isArray(salidas)) {
-        salidas.forEach(item => procesarMovimiento(item, true));
-    }
-
-    [resumen.rojo, resumen.color].forEach(cat => {
-        cat.g50_tallos = Math.max(0, cat.g50_tallos);
-        cat.g50_tabacos = Math.max(0, cat.g50_tabacos);
-        cat.g40_tallos = Math.max(0, cat.g40_tallos);
-        cat.g40_tabacos = Math.max(0, cat.g40_tabacos);
-        cat.nac_tallos = Math.max(0, cat.nac_tallos);
-        cat.nac_tabacos = Math.max(0, cat.nac_tabacos);
-        cat.dev_tallos = Math.max(0, cat.dev_tallos);
-        cat.dev_tabacos = Math.max(0, cat.dev_tabacos);
-        cat.totalTallos = Math.max(0, cat.totalTallos);
-        cat.totalTabacos = Math.max(0, cat.totalTabacos);
+    const vacia = () => ({
+        g50_tallos: 0, g50_tabacos: 0, g40_tallos: 0, g40_tabacos: 0,
+        nac_tallos: 0, nac_tabacos: 0, dev_tallos: 0, dev_tabacos: 0,
+        totalTallos: 0, totalTabacos: 0
     });
+    const resumen = { rojo: vacia(), color: vacia() };
+
+    for (const [estiba, lineas] of Object.entries(stock)) {
+        for (const l of Object.values(lineas || {})) {
+            const tallos = Number(l.tallos) || 0, tabacos = Number(l.tabacos) || 0;
+            if (tallos <= 0) continue;
+            const cat = sinAcentos(l.variedad).includes('freedom') ? resumen.rojo : resumen.color;
+            const grado = sinAcentos(l.grado);
+            let k;
+            if (sinAcentos(estiba).includes('devoluci') || grado.includes('devoluci')) k = 'dev';
+            else if (grado.includes('50')) k = 'g50';
+            else if (grado.includes('40')) k = 'g40';
+            else k = 'nac';
+            cat[k + '_tallos'] += tallos;
+            cat[k + '_tabacos'] += tabacos;
+            cat.totalTallos += tallos;       // el total es la suma de los grados: nunca se contradicen
+            cat.totalTabacos += tabacos;
+        }
+    }
 
     window.resumenInventario = resumen;
     if (typeof renderResumenInteractivo === 'function') renderResumenInteractivo(resumen);
-
-    const setTexto = (id, tallos, tabacos) => {
-        const el = document.getElementById(id);
-        if (el) {
-            el.innerHTML = `${tallos.toLocaleString()} <span class="text-slate-400 font-normal">(${tabacos.toLocaleString()})</span>`;
-        }
-    };
-
-    setTexto('rojo-g50', resumen.rojo.g50_tallos, resumen.rojo.g50_tabacos);
-    setTexto('rojo-g40', resumen.rojo.g40_tallos, resumen.rojo.g40_tabacos);
-    setTexto('rojo-nac', resumen.rojo.nac_tallos, resumen.rojo.nac_tabacos);
-    setTexto('rojo-dev', resumen.rojo.dev_tallos, resumen.rojo.dev_tabacos);
-    setTexto('rojo-total', resumen.rojo.totalTallos, resumen.rojo.totalTabacos);
-
-    setTexto('color-g50', resumen.color.g50_tallos, resumen.color.g50_tabacos);
-    setTexto('color-g40', resumen.color.g40_tallos, resumen.color.g40_tabacos);
-    setTexto('color-nac', resumen.color.nac_tallos, resumen.color.nac_tabacos);
-    setTexto('color-dev', resumen.color.dev_tallos, resumen.color.dev_tabacos);
-    setTexto('color-total', resumen.color.totalTallos, resumen.color.totalTabacos);
-
-    setTexto('tot-g50', resumen.rojo.g50_tallos + resumen.color.g50_tallos, resumen.rojo.g50_tabacos + resumen.color.g50_tabacos);
-    setTexto('tot-g40', resumen.rojo.g40_tallos + resumen.color.g40_tallos, resumen.rojo.g40_tabacos + resumen.color.g40_tabacos);
-    setTexto('tot-nac', resumen.rojo.nac_tallos + resumen.color.nac_tallos, resumen.rojo.nac_tabacos + resumen.color.nac_tabacos);
-    setTexto('tot-dev', resumen.rojo.dev_tallos + resumen.color.dev_tallos, resumen.rojo.dev_tabacos + resumen.color.dev_tabacos);
-    setTexto('tot-general', resumen.rojo.totalTallos + resumen.color.totalTallos, resumen.rojo.totalTabacos + resumen.color.totalTabacos);
+    if (typeof renderConsolidado === 'function') renderConsolidado(stock);
 };
