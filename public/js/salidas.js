@@ -32,7 +32,13 @@ async function cargarDatosSalidas() {
     window.entradasGlobal = entradas;
     window.salidasGlobal = salidas;
 
-    renderizarEstibas(entradas, salidas);
+    try {
+        renderizarEstibas(entradas, salidas);
+    } catch (error) {
+        console.error('No se pudo calcular el inventario de estibas:', error);
+        const grid = document.getElementById('grid-estibas');
+        if (grid) grid.innerHTML = '<div class="col-span-full p-6 bg-white rounded-2xl border text-center text-red-600">No se pudo calcular el inventario. Recarga la página; si sigue, avisa al administrador.</div>';
+    }
     renderizarTablaSalidas(salidas);
 }
 
