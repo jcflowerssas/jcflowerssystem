@@ -243,6 +243,8 @@ window.exportarRespaldoSistema = async function() {
         if (resRecogidas && resRecogidas.ok) respaldo['app_recogidas'] = await resRecogidas.json();
         if (resMetas && resMetas.ok) respaldo['app_metas'] = await resMetas.json();
         if (resEventos && resEventos.ok) respaldo['app_eventos'] = await resEventos.json();
+        const resPlano = await fetch('/api/plano').catch(() => null);
+        if (resPlano && resPlano.ok) respaldo['app_plano'] = await resPlano.json();
     } catch (e) {
         console.warn('No se pudo conectar con el servidor para la exportación:', e);
     }

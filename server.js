@@ -135,10 +135,93 @@ function normalizarMovimiento(b, id) {
 }
 
 const MAX_TABACOS = 60;
-const numeroEstiba = u => {
-    const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)(?!\d)/i);
-    return m && +m[1] >= 1 && +m[1] <= 21 ? +m[1] : 0;
-};
+
+// ---- Plano del cuarto frío: 21 estibas originales + columnas de 3 estibas agregadas a la izquierda ----
+// plano.json = { columnas, nombres:{ [numero]: nombre } }. El nombre de cada estiba ES la "ubicación" de sus movimientos.
+ARCHIVOS.plano = path.join(DATA_DIR, 'plano.json');
+const normT = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+function leerPlano() {
+    const p = leerJSON(ARCHIVOS.plano);
+    const ok = p && !Array.isArray(p);
+    return { columnas: Math.min(12, Math.max(7, Number(ok && p.columnas) || 7)), nombres: (ok && p.nombres) || {} };
+}
+const totalEstibas = plano => 21 + 3 * (plano.columnas - 7);
+const nombreSlot = (id, nombres) => nombres[id] || `Estiba ${id}`;
+function slotDe(u, plano) {
+    const total = totalEstibas(plano), s = normT(u);
+    for (let id = 1; id <= total; id++) if (normT(nombreSlot(id, plano.nombres)) === s) return id;
+    const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)(?!\d)/i), n = m ? +m[1] : 0;
+    return n >= 1 && n <= total && !plano.nombres[n] ? n : 0;   // alias antiguos ("Estiba 2 Freedom...") solo si la estiba conserva su nombre original
+}
+const numeroEstiba = u => slotDe(u, leerPlano());
+const nombreEstiba = n => nombreSlot(n, leerPlano().nombres);
+
+app.get('/api/plano', (req, res) => res.json(leerPlano()));
+
+app.post('/api/plano/columna', (req, res) => {
+    const plano = leerPlano();
+    if (plano.columnas >= 12) return res.status(409).json({ error: 'El cuarto ya tiene el máximo de 12 columnas.' });
+    const total = totalEstibas(plano);
+    const config = leerJSON(ARCHIVOS.configuracion);
+    guardarJSON(ARCHIVOS.plano, { ...plano, columnas: plano.columnas + 1 });
+    if (config && Array.isArray(config.ubicaciones)) {   // que las estibas nuevas aparezcan en las listas de las demás pantallas
+        guardarJSON(ARCHIVOS.configuracion, { ...config, ubicaciones: [...new Set([...config.ubicaciones, ...[1, 2, 3].map(i => `Estiba ${total + i}`)])] });
+    }
+    res.status(201).json({ success: true });
+});
+
+app.delete('/api/plano/columna', (req, res) => {
+    const plano = leerPlano();
+    if (plano.columnas <= 7) return res.status(409).json({ error: 'No se pueden quitar las 21 estibas originales.' });
+    const total = totalEstibas(plano);
+    const ocupada = Object.entries(STOCK.calcular(leerJSON(ARCHIVOS.entradas), leerJSON(ARCHIVOS.salidas)))
+        .some(([u, lineas]) => slotDe(u, plano) > total - 3 && Object.values(lineas).some(l => l.tabacos > 0));
+    if (ocupada) return res.status(409).json({ error: 'Hay producto en esa columna. Sácalo antes de quitarla.' });
+    const nombres = { ...plano.nombres };
+    const quitar = [total - 2, total - 1, total].map(id => { const n = nombreSlot(id, nombres); delete nombres[id]; return n; });
+    guardarJSON(ARCHIVOS.plano, { columnas: plano.columnas - 1, nombres });
+    const config = leerJSON(ARCHIVOS.configuracion);
+    if (config && Array.isArray(config.ubicaciones)) guardarJSON(ARCHIVOS.configuracion, { ...config, ubicaciones: config.ubicaciones.filter(u => !quitar.includes(u)) });
+    res.json({ success: true });
+});
+
+// Cambiar el nombre de una estiba: se reescribe en inventario, salidas, remisiones, incompletos y listas.
+app.post('/api/plano/renombrar', (req, res) => {
+    const plano = leerPlano(), total = totalEstibas(plano);
+    const id = Number(req.body && req.body.id);
+    const nuevo = String((req.body && req.body.nombre) || '').replace(/\s+/g, ' ').trim();
+    if (!Number.isInteger(id) || id < 1 || id > total) return res.status(400).json({ error: 'Estiba no válida.' });
+    if (!nuevo || nuevo.length > 24) return res.status(400).json({ error: 'El nombre debe tener entre 1 y 24 caracteres.' });
+    if (nuevo === nombreSlot(id, plano.nombres)) return res.json({ success: true });
+    for (let o = 1; o <= total; o++) {
+        if (o !== id && normT(nombreSlot(o, plano.nombres)) === normT(nuevo)) return res.status(409).json({ error: 'Ya hay otra estiba con ese nombre.' });
+    }
+    const entradas = leerJSON(ARCHIVOS.entradas), salidas = leerJSON(ARCHIVOS.salidas);
+    const remisiones = leerJSON(ARCHIVOS.remisiones), incompletos = leerJSON(ARCHIVOS.incompletos);
+    const config = leerJSON(ARCHIVOS.configuracion);
+    const pertenece = u => slotDe(u, plano) === id;
+    const usadas = [...entradas, ...salidas, ...incompletos].map(r => r.ubicacion).filter(u => u && !pertenece(u));
+    if (usadas.some(u => normT(u) === normT(nuevo))) return res.status(409).json({ error: 'Ese nombre ya lo usa otra ubicación del inventario.' });
+    const cambiar = lista => lista.map(r => r && pertenece(r.ubicacion) ? { ...r, ubicacion: nuevo } : r);
+    const cambios = [
+        [ARCHIVOS.entradas, entradas, cambiar(entradas)],
+        [ARCHIVOS.salidas, salidas, cambiar(salidas)],
+        [ARCHIVOS.incompletos, incompletos, cambiar(incompletos)],
+        [ARCHIVOS.remisiones, remisiones, remisiones.map(r => Array.isArray(r.lineas) ? { ...r, lineas: cambiar(r.lineas) } : r)]
+    ];
+    if (config && Array.isArray(config.ubicaciones)) {
+        cambios.push([ARCHIVOS.configuracion, config, { ...config, ubicaciones: [...new Set(config.ubicaciones.map(u => pertenece(u) ? nuevo : u))] }]);
+    }
+    const hechos = [];
+    try {
+        for (const [archivo, antes, despues] of cambios) { guardarJSON(archivo, despues); hechos.push([archivo, antes]); }
+        guardarJSON(ARCHIVOS.plano, { ...plano, nombres: { ...plano.nombres, [id]: nuevo } });
+    } catch (error) {
+        hechos.forEach(([archivo, antes]) => { try { guardarJSON(archivo, antes); } catch (e) { console.error('No se pudo revertir', archivo, e.message); } });
+        throw error;
+    }
+    res.json({ success: true, nombre: nuevo });
+});
 
 const tabacosEnEstiba = (entradas, salidas, n) => Object.entries(STOCK.calcular(entradas, salidas))
     .filter(([u]) => numeroEstiba(u) === n)
@@ -176,7 +259,7 @@ app.post('/api/entradas', (req, res) => {
             .flatMap(([, lineas]) => Object.values(lineas))
             .reduce((t, l) => t + l.tabacos, 0);
         if (actual + nuevaEntrada.tabacos > MAX_TABACOS) {
-            return res.status(409).json({ error: `La estiba ${n} admite máximo ${MAX_TABACOS} tabacos. Caben ${Math.max(0, MAX_TABACOS - actual)} más.` });
+            return res.status(409).json({ error: `La estiba "${nombreEstiba(n)}" admite máximo ${MAX_TABACOS} tabacos. Caben ${Math.max(0, MAX_TABACOS - actual)} más.` });
         }
     }
 
@@ -207,7 +290,7 @@ app.delete('/api/entradas/:id', (req, res) => {
         if (esperado < 0) return res.status(409).json({ error: 'De este ingreso ya salió producto. Anula primero esas salidas.' });
         const n = numeroEstiba(quitar.ubicacion);
         if (devuelve && n && tabacosEnEstiba(restantes, salidasNuevas, n) > MAX_TABACOS) {
-            return res.status(409).json({ error: `Restaurar lo anterior pasaría de ${MAX_TABACOS} tabacos en la estiba ${n}.` });
+            return res.status(409).json({ error: `Restaurar lo anterior pasaría de ${MAX_TABACOS} tabacos en la estiba "${nombreEstiba(n)}".` });
         }
     }
     if (devuelve) guardarJSON(ARCHIVOS.salidas, salidasNuevas);
@@ -258,7 +341,7 @@ app.delete('/api/salidas/:id', (req, res) => {
     if (n) {
         const entradas = leerJSON(ARCHIVOS.entradas);
         if (tabacosEnEstiba(entradas, restantes, n) > MAX_TABACOS) {
-            return res.status(409).json({ error: `Devolver este producto pasaría de ${MAX_TABACOS} tabacos en la estiba ${n}.` });
+            return res.status(409).json({ error: `Devolver este producto pasaría de ${MAX_TABACOS} tabacos en la estiba "${nombreEstiba(n)}".` });
         }
     }
     guardarJSON(ARCHIVOS.salidas, restantes);
@@ -428,7 +511,8 @@ const RESPALDO_MAPA = {
     app_jornadas: 'jornadas',
     app_recogidas: 'recogidas',
     app_metas: 'metas',
-    app_eventos: 'eventos'
+    app_eventos: 'eventos',
+    app_plano: 'plano'
 };
 // Estos recursos son listas de registros; configuracion y cortadores se guardan tal cual vienen
 const RESPALDO_LISTAS = ['entradas', 'salidas', 'cortes', 'clientes', 'remisiones', 'incompletos', 'jornadas', 'recogidas', 'metas', 'eventos'];

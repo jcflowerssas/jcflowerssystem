@@ -4,7 +4,18 @@ const { X, Search, PackagePlus, LogOut, Pencil } = LucideReact;
 const MAX = 60, VINO = '#9F1239';
 const VARIEDADES = ['Freedom Exportable','Freedom Nacional','Color Exportable','Color Nacional','Devoluciones','Amarillo','Deep Purple','Frutteto','High Bonita','Mondial','New Face','Pink Floyd','Vendela'];
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
-const nEstiba = u => { const m = String(u || '').match(/^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)(?!\d)/i); return m && +m[1] >= 1 && +m[1] <= 21 ? +m[1] : 0; };
+/* Plano: los números cuentan desde la puerta derecha. fila 0 = frente (junto a la puerta), columna 0 = la más cercana a esa puerta. */
+const LEGADO = /^\s*(?:estiba\s*|e-?)?#?\s*0*(\d+)(?!\d)/i;
+const nombreDe = (id, nombres) => (nombres && nombres[id]) || `Estiba ${id}`;
+const totalSlots = C => 21 + 3 * (C - 7);
+const idSlot = (f, c) => c < 7 ? f * 7 + c + 1 : 21 + (c - 7) * 3 + f + 1;
+const anchoSala = C => 101 * C + 93;
+const slotDe = (u, plano) => {
+  const total = totalSlots(plano.columnas), s = norm(u);
+  for (let id = 1; id <= total; id++) if (norm(nombreDe(id, plano.nombres)) === s) return id;
+  const m = String(u || '').match(LEGADO), n = m ? +m[1] : 0;
+  return n >= 1 && n <= total && !plano.nombres[n] ? n : 0;
+};
 const nf = n => Number(n || 0).toLocaleString('es-CO');
 const esRojo = v => norm(v).includes('freedom');
 
@@ -19,14 +30,13 @@ const Caja = ({ x, y, z, w, d, h, top, izq, frente, stroke = '#8a7350' }) => (
     <Poly c={[[x,y,z+h],[x+w,y,z+h],[x+w,y+d,z+h],[x,y+d,z+h]]} fill={top} />
   </g>);
 
-const posicion = n => ({ x: 75 + ((n - 1) % 7) * 101, y: [22, 122, 312][Math.floor((n - 1) / 7)] });
 
 function Estiba({ e, tenue, activa, ...eventos }) {
-  const { x, y } = posicion(e.n);
+  const { x, y } = e;
   const cajas = Math.min(12, Math.ceil(e.tabacos / 5));
   const colorDe = i => { let a = 0; const t = (i + .5) / cajas * e.tabacos; return esRojo((e.lineas.find(l => (a += l.tabacos) >= t) || e.lineas[0]).variedad) ? '#dc2626' : '#f59e0b'; };
   return (
-    <g role="button" tabIndex="0" aria-label={`Estiba ${e.n}, ${e.tabacos} tabacos`} opacity={tenue ? .22 : 1} className="cursor-pointer focus:outline-none" {...eventos}>
+    <g role="button" tabIndex="0" aria-label={`${e.nombre}, ${e.tabacos} tabacos`} opacity={tenue ? .22 : 1} className="cursor-pointer focus:outline-none" {...eventos}>
       <Poly c={[[x-9,y-7],[x+79,y-7],[x+79,y+73],[x-9,y+73]]} fill={activa ? '#bbf7d0' : e.tabacos ? '#e3f1e8' : 'transparent'} stroke={activa ? '#163827' : e.tabacos ? '#2c6d4d' : '#fff'} strokeWidth="2.5" />
       <Caja x={x} y={y} z={0} w={70} d={66} h={4} top="#c9a26b" izq="#a67f4d" frente="#b89060" />
       {[0, 14, 28, 42, 56].map(o => <Caja key={o} x={x} y={y+o} z={7} w={70} d={10} h={3} top="#e0bd86" izq="#b08a55" frente="#c49c66" />)}
@@ -71,6 +81,7 @@ function Panel({ e, listas, cerrar, recargar }) {
   const [editando, setEditando] = useState(null);
   const [sacar, setSacar] = useState({});
   const [msg, setMsg] = useState('');
+  const [nuevoNombre, setNuevoNombre] = useState(e.nombre);
   const [ocupado, setOcupado] = useState(false);
   const libre = Math.max(0, MAX - e.tabacos + (editando ? editando.tabacos : 0));
   const k = l => l.ubicacion + '|' + l.variedad + '|' + l.grado;
@@ -92,6 +103,7 @@ function Panel({ e, listas, cerrar, recargar }) {
       ...(editando ? { motivo: 'Ajuste', ajuste: { ubicacion: editando.ubicacion, variedad: editando.variedad, grado: editando.grado, tabacos: editando.tabacos, totalTallos: editando.tallos } } : {})
     }, editando ? 'Contenido actualizado.' : 'Producto ingresado.');
   };
+  const renombrar = () => enviar('/api/plano/renombrar', { id: e.n, nombre: nuevoNombre }, 'Nombre cambiado.');
   const salida = () => {
     const filas = e.lineas.filter(l => Number(sacar[k(l)]) > 0);
     if (!filas.length || filas.some(l => Number(sacar[k(l)]) > l.tabacos)) return setMsg('Escribe cuántos tabacos sacar, sin pasar de lo disponible.');
@@ -104,7 +116,12 @@ function Panel({ e, listas, cerrar, recargar }) {
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/40 flex justify-end" onClick={cerrar}>
       <aside className="bg-white w-full max-w-md h-full overflow-y-auto p-5 space-y-4" onClick={ev => ev.stopPropagation()}>
-        <div className="flex justify-between items-center"><h3 className="text-xl font-extrabold">Estiba {e.n}</h3><button onClick={cerrar} aria-label="Cerrar"><X /></button></div>
+        <div className="flex justify-between items-center"><h3 className="text-xl font-extrabold">{e.nombre}</h3><button onClick={cerrar} aria-label="Cerrar"><X /></button></div>
+        <div>
+          <div className="flex gap-2"><input aria-label="Nombre de la estiba" maxLength="24" className={campo} value={nuevoNombre} onChange={ev => setNuevoNombre(ev.target.value)} />
+            <button disabled={ocupado || !nuevoNombre.trim() || nuevoNombre.trim() === e.nombre} onClick={renombrar} className="text-sm font-bold px-3 rounded-lg border border-slate-300 whitespace-nowrap disabled:opacity-40">Cambiar nombre</button></div>
+          <p className="text-xs text-slate-500 mt-1">El nombre cambia en todo el sistema: inventario, salidas y remisiones.</p>
+        </div>
         <div>
           <div className="h-3 bg-slate-200 rounded-full overflow-hidden"><div className="h-full" style={{ width: Math.min(100, e.tabacos / MAX * 100) + '%', background: '#2c6d4d' }} /></div>
           <p className="text-sm mt-1"><b>{e.tabacos} de {MAX}</b> tabacos, {nf(e.tallos)} tallos. {e.tabacos < MAX ? `Caben ${MAX - e.tabacos} más.` : 'Estiba llena.'}</p>
@@ -173,34 +190,42 @@ function Movimientos({ mov, q, recargar }) {
 }
 
 function App() {
-  const [datos, setDatos] = useState(null), [mov, setMov] = useState({ e: [], s: [] });
+  const [plano, setPlano] = useState({ columnas: 7, nombres: {} }), [datos, setDatos] = useState(null), [mov, setMov] = useState({ e: [], s: [] });
   const [listas, setListas] = useState({});
   const [q, setQ] = useState(''), [filtro, setFiltro] = useState('todas');
   const [sel, setSel] = useState(0), [tip, setTip] = useState(null);
   const [error, setError] = useState('');
   const recargar = async () => {
-    try { const [a, b] = await Promise.all([api('/api/entradas'), api('/api/salidas')]); setDatos(STOCK.calcular(a, b)); setMov({ e: a, s: b }); setError(''); }
+    try { const [a, b, p] = await Promise.all([api('/api/entradas'), api('/api/salidas'), api('/api/plano').catch(() => ({}))]);
+      setPlano({ columnas: Math.min(12, Math.max(7, Number(p.columnas) || 7)), nombres: p.nombres || {} }); setDatos(STOCK.calcular(a, b)); setMov({ e: a, s: b }); setError(''); }
     catch (e) { setError('No se pudo leer el inventario. Revisa la conexión y recarga la página.'); }
   };
   useEffect(() => { recargar(); obtenerListasConfiguracion().then(setListas); const t = setInterval(recargar, 30000); return () => clearInterval(t); }, []);
   if (!datos) return <p>{error || 'Cargando inventario...'}</p>;
 
-  const estibas = Array.from({ length: 21 }, (_, i) => {
-    const n = i + 1;
-    const lineas = Object.entries(datos).filter(([u]) => nEstiba(u) === n).flatMap(([ubicacion, v]) => Object.values(v).filter(l => l.tabacos > 0).map(l => ({ ...l, ubicacion, bloques: [...l.bloques] })));
-    return { n, lineas, nombre: (listas.ubicaciones || []).find(u => norm(u) === `estiba ${n}`) || `Estiba ${n}`, tabacos: lineas.reduce((s, l) => s + l.tabacos, 0), tallos: lineas.reduce((s, l) => s + l.tallos, 0) };
-  });
-  const fuera = Object.entries(datos).filter(([u, v]) => !nEstiba(u) && Object.values(v).some(l => l.tabacos > 0)).map(([u]) => u);
+  const W = anchoSala(plano.columnas);
+  const estibas = [];
+  for (let f = 0; f < 3; f++) for (let c = 0; c < plano.columnas; c++) {
+    const n = idSlot(f, c);
+    const lineas = Object.entries(datos).filter(([u]) => slotDe(u, plano) === n).flatMap(([ubicacion, v]) => Object.values(v).filter(l => l.tabacos > 0).map(l => ({ ...l, ubicacion, bloques: [...l.bloques] })));
+    estibas.push({ n, nombre: nombreDe(n, plano.nombres), x: 75 + (plano.columnas - 1 - c) * 101, y: [312, 122, 22][f], lineas, tabacos: lineas.reduce((s, l) => s + l.tabacos, 0), tallos: lineas.reduce((s, l) => s + l.tallos, 0) });
+  }
+  estibas.sort((a, b) => a.n - b.n);
+  const fuera = Object.entries(datos).filter(([u, v]) => !slotDe(u, plano) && Object.values(v).some(l => l.tabacos > 0)).map(([u]) => u);
   const coincide = e => (filtro === 'todas' || (filtro === 'stock') === (e.tabacos > 0)) &&
-    norm([`estiba ${e.n}`, ...e.lineas.flatMap(l => [l.variedad, l.grado, ...l.bloques])].join(' ')).includes(norm(q));
-  const orden = [...estibas].sort((a, b) => posicion(a.n).y - posicion(b.n).y || b.n - a.n);
+    norm([e.nombre, `estiba ${e.n}`, ...e.lineas.flatMap(l => [l.variedad, l.grado, ...l.bloques])].join(' ')).includes(norm(q));
+  const columna = async metodo => {
+    if (metodo === 'POST' && !window.confirm('¿Agregar una columna de 3 estibas al lado izquierdo?')) return;
+    try { await api('/api/plano/columna', null, metodo); await recargar(); } catch (err) { setError(err.message); }
+  };
+  const orden = [...estibas].sort((a, b) => a.y - b.y || b.x - a.x);
   const mostrar = (e, ev) => { const r = ev.currentTarget.ownerSVGElement.parentNode.parentNode.getBoundingClientRect(), t = ev.currentTarget.getBoundingClientRect(); setTip({ e, x: Math.min(Math.max(t.left - r.left + t.width / 2, 100), r.width - 100), y: t.top - r.top }); };
 
   return (
     <div className="space-y-4">
       <header className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap justify-between items-center gap-3">
         <div><h2 className="text-lg font-bold" style={{ color: '#163827' }}>Qué hay en cada estiba</h2>
-          <p className="text-sm">{estibas.filter(e => e.tabacos).length} de 21 estibas con producto, {nf(estibas.reduce((s, e) => s + e.tabacos, 0))} tabacos en total.</p></div>
+          <p className="text-sm">{estibas.filter(e => e.tabacos).length} de {estibas.length} estibas con producto, {nf(estibas.reduce((s, e) => s + e.tabacos, 0))} tabacos en total.</p></div>
         <a href="salidas.html" className="px-4 py-2 text-white font-bold rounded-lg text-sm" style={{ background: VINO }}>Registrar salida</a>
       </header>
       {error && <p className="text-sm text-red-700">{error}</p>}
@@ -208,42 +233,44 @@ function App() {
       <div className="flex flex-wrap gap-3">
         <label className="relative w-full md:w-80"><Search size={16} className="absolute left-3 top-3 text-slate-400" /><input type="search" className={campo + ' pl-9'} placeholder="Buscar estiba, variedad, grado o bloque..." value={q} onChange={ev => setQ(ev.target.value)} /></label>
         <select className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white font-semibold" value={filtro} onChange={ev => setFiltro(ev.target.value)}><option value="todas">Todas las estibas</option><option value="stock">Con producto</option><option value="vacias">Vacías</option></select>
+        <button onClick={() => columna('POST')} disabled={plano.columnas >= 12} className="px-3 py-2 text-sm font-bold rounded-lg border border-slate-300 bg-white disabled:opacity-40">+ Agregar estibas a la izquierda</button>
+        {plano.columnas > 7 && <button onClick={() => columna('DELETE')} className="px-3 py-2 text-sm font-semibold rounded-lg text-slate-600 underline">Quitar última columna</button>}
       </div>
       <section className="relative bg-white border border-slate-200 rounded-2xl">
         <div className="overflow-x-auto" onScroll={() => setTip(null)}>
-          <svg viewBox="-20 -395 1020 665" className="w-full min-w-[720px]">
-            <Poly c={[[0,0,-12],[0,400,-12],[800,400,-12],[800,0,-12]]} fill="#94a3b8" />
-            <Poly c={[[0,0],[800,0],[800,400],[0,400]]} fill="#dbe7ee" stroke="#64748b" />
-            <Poly c={[[0,0],[800,0],[800,0,100],[0,0,100]]} fill="#e8eef3" stroke="#64748b" />
-            {[100,200,300,400,500,600,700].map(x => <Poly key={x} c={[[x,0],[x,0,100]]} stroke="#cbd5e1" />)}
-            <Poly c={[[800,0],[800,400],[800,400,100],[800,0,100]]} fill="#d5dee7" stroke="#64748b" />
-            <Puerta x={800} />
-            <text transform={`translate(${P(400, 250)}) rotate(-21.4)`} textAnchor="middle" fontSize="17" fontWeight="700" fill="#475569">Pasillo de circulación / tránsito</text>
+          <svg viewBox={`-20 ${-0.36 * W - 107} ${0.92 * W + 280} ${0.36 * W + 377}`} className="w-full" style={{ minWidth: Math.round((0.92 * W + 280) * 0.72) }}>
+            <Poly c={[[0,0,-12],[0,400,-12],[W,400,-12],[W,0,-12]]} fill="#94a3b8" />
+            <Poly c={[[0,0],[W,0],[W,400],[0,400]]} fill="#dbe7ee" stroke="#64748b" />
+            <Poly c={[[0,0],[W,0],[W,0,100],[0,0,100]]} fill="#e8eef3" stroke="#64748b" />
+            {Array.from({ length: Math.floor(W / 100) - 1 }, (_, i) => (i + 1) * 100).map(x => <Poly key={x} c={[[x,0],[x,0,100]]} stroke="#cbd5e1" />)}
+            <Poly c={[[W,0],[W,400],[W,400,100],[W,0,100]]} fill="#d5dee7" stroke="#64748b" />
+            <Puerta x={W} />
+            <text transform={`translate(${P(W / 2, 250)}) rotate(-21.4)`} textAnchor="middle" fontSize="17" fontWeight="700" fill="#475569">Pasillo de circulación / tránsito</text>
             {orden.map(e => <Estiba key={e.n} e={e} tenue={!coincide(e)} activa={sel === e.n}
               onClick={() => { setSel(e.n); setTip(null); }} onKeyDown={ev => (ev.key === 'Enter' || ev.key === ' ') && (ev.preventDefault(), setSel(e.n))}
               onMouseEnter={ev => mostrar(e, ev)} onMouseLeave={() => setTip(null)} onFocus={ev => mostrar(e, ev)} onBlur={() => setTip(null)} />)}
             <Poly c={[[0,0],[0,400],[0,400,28],[0,0,28]]} fill="#cbd5e1" fillOpacity=".85" stroke="#64748b" pointerEvents="none" />
             <Puerta x={0} />
-            <Poly c={[[0,400],[800,400],[800,400,16],[0,400,16]]} fill="#cbd5e1" stroke="#64748b" />
-            {estibas.map(e => { const { x, y } = posicion(e.n), [px, py] = P(x + 35, y + 75); return (
+            <Poly c={[[0,400],[W,400],[W,400,16],[0,400,16]]} fill="#cbd5e1" stroke="#64748b" />
+            {estibas.map(e => { const [px, py] = P(e.x + 35, e.y + 75), t = e.nombre.length > 18 ? e.nombre.slice(0, 17) + '…' : e.nombre, w = Math.max(58, t.length * 6.6 + 18); return (
               <g key={e.n} transform={`translate(${px},${py})`} pointerEvents="none" opacity={coincide(e) ? 1 : .3}>
-                <rect x="-29" y="-9" width="58" height="17" rx="8" fill={e.tabacos ? '#163827' : '#fff'} stroke="#94a3b8" />
-                <text textAnchor="middle" y="3.5" fontSize="11" fontWeight="700" fill={e.tabacos ? '#fff' : '#334155'}>Estiba {e.n}</text>
+                <rect x={-w / 2} y="-9" width={w} height="17" rx="8" fill={e.tabacos ? '#163827' : '#fff'} stroke="#94a3b8" />
+                <text textAnchor="middle" y="3.5" fontSize="11" fontWeight="700" fill={e.tabacos ? '#fff' : '#334155'}>{t}</text>
               </g>); })}
-            {[[0, 'Puerta izquierda', -5, 75], [800, 'Puerta derecha', -35, -5]].map(([x, t, dx, dy]) => { const [a, b] = P(x, 350, x ? 100 : 0); return <text key={t} x={a + (x ? dx : 45)} y={b + (x ? dy : 30)} textAnchor="middle" fontSize="14" fontWeight="700" fill="#163827">{t}</text>; })}
+            {[[0, 'Puerta izquierda', -5, 75], [W, 'Puerta derecha', -35, -5]].map(([x, t, dx, dy]) => { const [a, b] = P(x, 350, x ? 100 : 0); return <text key={t} x={a + (x ? dx : 45)} y={b + (x ? dy : 30)} textAnchor="middle" fontSize="14" fontWeight="700" fill="#163827">{t}</text>; })}
           </svg>
         </div>
         {tip && <div className="absolute pointer-events-none -translate-x-1/2 -translate-y-full bg-slate-900 text-white text-xs rounded-lg px-3 py-2 w-48 z-10" style={{ left: tip.x, top: tip.y }}>
-          <b>Estiba {tip.e.n}</b><div>{[...new Set(tip.e.lineas.map(l => l.variedad))].join(', ') || 'Vacía'}</div><div>{tip.e.tabacos} de {MAX} tabacos, {nf(tip.e.tallos)} tallos</div></div>}
+          <b>{tip.e.nombre}</b><div>{[...new Set(tip.e.lineas.map(l => l.variedad))].join(', ') || 'Vacía'}</div><div>{tip.e.tabacos} de {MAX} tabacos, {nf(tip.e.tallos)} tallos</div></div>}
         <p className="text-xs text-slate-500 p-3">Toca una estiba para ver su contenido. Cada caja representa hasta 5 tabacos; tapa roja para Freedom, ámbar para colores.</p>
       </section>
       <ul className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-2">
         {estibas.filter(coincide).map(e => <li key={e.n}><button onClick={() => setSel(e.n)} className="w-full h-full text-left bg-white border rounded-xl p-3" style={{ borderColor: e.tabacos ? '#2c6d4d' : '#e2e8f0' }}>
-          <b className="text-sm">Estiba {e.n}</b><div className="text-xs text-slate-500 truncate">{[...new Set(e.lineas.map(l => l.variedad))].join(', ') || 'Vacía'}</div><div className="text-sm font-bold">{e.tabacos}/{MAX}</div></button></li>)}
+          <b className="text-sm">{e.nombre}</b><div className="text-xs text-slate-500 truncate">{[...new Set(e.lineas.map(l => l.variedad))].join(', ') || 'Vacía'}</div><div className="text-sm font-bold">{e.tabacos}/{MAX}</div></button></li>)}
       </ul>
       <Movimientos mov={mov} q={q} recargar={recargar} />
       {!estibas.some(coincide) && <p className="text-sm text-slate-500">No hay estibas que coincidan. Borra la búsqueda o cambia el filtro.</p>}
-      {sel > 0 && <Panel key={sel} e={estibas[sel - 1]} listas={listas} cerrar={() => setSel(0)} recargar={recargar} />}
+      {sel > 0 && <Panel key={sel} e={estibas.find(x => x.n === sel)} listas={listas} cerrar={() => setSel(0)} recargar={recargar} />}
     </div>);
 }
 ReactDOM.createRoot(document.getElementById('app')).render(<App />);
