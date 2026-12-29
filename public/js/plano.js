@@ -1,5 +1,5 @@
 (() => {
-const { useState, useEffect } = React;
+const { useState, useEffect, useRef } = React;
 const { X, Search, PackagePlus, LogOut, Pencil } = LucideReact;
 const MAX = 60, VINO = '#9F1239';
 const VARIEDADES = ['Freedom Exportable','Freedom Nacional','Color Exportable','Color Nacional','Devoluciones','Amarillo','Deep Purple','Frutteto','High Bonita','Mondial','New Face','Pink Floyd','Vendela'];
@@ -190,17 +190,23 @@ function Movimientos({ mov, q, recargar }) {
 }
 
 function App() {
-  const [plano, setPlano] = useState({ columnas: 7, nombres: {} }), [datos, setDatos] = useState(null), [mov, setMov] = useState({ e: [], s: [] });
+  const [plano, setPlano] = useState({ columnas: 7, nombres: {} }), [datos, setDatos] = useState(null), [versionNueva, setVersionNueva] = useState(false), version = useRef(null), [mov, setMov] = useState({ e: [], s: [] });
   const [listas, setListas] = useState({});
   const [q, setQ] = useState(''), [filtro, setFiltro] = useState('todas');
   const [sel, setSel] = useState(0), [tip, setTip] = useState(null);
   const [error, setError] = useState('');
   const recargar = async () => {
     try { const [a, b, p] = await Promise.all([api('/api/entradas'), api('/api/salidas'), api('/api/plano').catch(() => ({}))]);
-      setPlano({ columnas: Math.min(12, Math.max(7, Number(p.columnas) || 7)), nombres: p.nombres || {} }); setDatos(STOCK.calcular(a, b)); setMov({ e: a, s: b }); setError(''); }
+      setPlano({ columnas: Math.min(12, Math.max(7, Number(p.columnas) || 7)), nombres: p.nombres || {} }); setDatos(STOCK.calcular(a, b)); setMov({ e: a, s: b }); setError('');
+      try {   // si se publicó una versión nueva del sistema, avisar para que nadie siga con código viejo
+        const h = await fetch('/js/plano.js', { method: 'HEAD', cache: 'no-store' }), v = h.headers.get('ETag') || h.headers.get('Last-Modified');
+        if (v && !version.current) version.current = v; else if (v && v !== version.current) setVersionNueva(true);
+      } catch (err) { /* sin red: se ignora */ } }
     catch (e) { setError('No se pudo leer el inventario. Revisa la conexión y recarga la página.'); }
   };
-  useEffect(() => { recargar(); obtenerListasConfiguracion().then(setListas); const t = setInterval(recargar, 30000); return () => clearInterval(t); }, []);
+  useEffect(() => { recargar(); obtenerListasConfiguracion().then(setListas); const t = setInterval(recargar, 15000), ver = () => { if (!document.hidden) recargar(); };
+    document.addEventListener('visibilitychange', ver); window.addEventListener('focus', ver);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', ver); window.removeEventListener('focus', ver); }; }, []);
   if (!datos) return <p>{error || 'Cargando inventario...'}</p>;
 
   const W = anchoSala(plano.columnas);
@@ -229,6 +235,7 @@ function App() {
         <a href="salidas.html" className="px-4 py-2 text-white font-bold rounded-lg text-sm" style={{ background: VINO }}>Registrar salida</a>
       </header>
       {error && <p className="text-sm text-red-700">{error}</p>}
+      {versionNueva && <p className="text-sm bg-sky-50 border border-sky-300 rounded-xl p-3">Hay una versión nueva del sistema. <button className="font-bold underline" onClick={() => location.reload()}>Recargar ahora</button></p>}
       {fuera.length > 0 && <p className="text-sm bg-amber-50 border border-amber-300 rounded-xl p-3">Hay producto en ubicaciones que no están en el plano: {fuera.join(', ')}.</p>}
       <div className="flex flex-wrap gap-3">
         <label className="relative w-full md:w-80"><Search size={16} className="absolute left-3 top-3 text-slate-400" /><input type="search" className={campo + ' pl-9'} placeholder="Buscar estiba, variedad, grado o bloque..." value={q} onChange={ev => setQ(ev.target.value)} /></label>

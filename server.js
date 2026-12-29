@@ -24,7 +24,9 @@ const instalarAuth = require('./auth');
 instalarAuth(app, { DATA_DIR, express });
 
 // Servir archivos estáticos de la carpeta 'public'
-app.use(express.static(path.join(__dirname, 'public')));
+// Datos y código se revalidan siempre: todos los usuarios ven al instante lo que cambian los demás
+app.use('/api', (req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
+app.use(express.static(path.join(__dirname, 'public'), { setHeaders: res => res.setHeader('Cache-Control', 'no-cache') }));
 
 // Rutas de archivos JSON de almacenamiento dentro del volumen persistente
 const ARCHIVOS = {
@@ -210,7 +212,7 @@ app.post('/api/plano/renombrar', (req, res) => {
         [ARCHIVOS.remisiones, remisiones, remisiones.map(r => Array.isArray(r.lineas) ? { ...r, lineas: cambiar(r.lineas) } : r)]
     ];
     if (config && Array.isArray(config.ubicaciones)) {
-        cambios.push([ARCHIVOS.configuracion, config, { ...config, ubicaciones: [...new Set(config.ubicaciones.map(u => pertenece(u) ? nuevo : u))] }]);
+        cambios.push([ARCHIVOS.configuracion, config, { ...config, ubicaciones: [...new Set([...config.ubicaciones.map(u => pertenece(u) ? nuevo : u), nuevo])] }]);
     }
     const hechos = [];
     try {
