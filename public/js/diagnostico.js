@@ -3,7 +3,8 @@
     const PARTES = [
         ['entradas', 'Entradas', false], ['salidas', 'Salidas', false], ['cortes', 'Cortes', false], ['configuracion', 'Configuración', false],
         ['clientes', 'Clientes', true], ['remisiones', 'Remisiones', true], ['incompletos', 'Incompletos', true],
-        ['jornadas', 'Jornadas (En vivo)', true], ['recogidas', 'Recogidas', true], ['eventos', 'Cambios y hora en que terminó', true], ['metas', 'Metas y horario', true]
+        ['jornadas', 'Jornadas (En vivo)', true], ['recogidas', 'Recogidas', true], ['eventos', 'Cambios y hora en que terminó', true], ['metas', 'Metas y horario', true],
+        ['ventas', 'Ventas al detal', true], ['pagos', 'Pagos de clientes', true], ['precios', 'Precios semanales y comisión', true]
     ];
     const $ = id => document.getElementById(id);
 

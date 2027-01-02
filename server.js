@@ -497,6 +497,39 @@ app.post('/api/configuracion', (req, res) => {
 });
 
 // ==========================================
+// 5b. POSTCOSECHA (el servidor asigna el código único de cada informe)
+// ==========================================
+ARCHIVOS.postcosecha = path.join(DATA_DIR, 'postcosecha.json');
+ARCHIVOS.postcosecha_consec = path.join(DATA_DIR, 'postcosecha_consec.json');
+const numeroCodigo = p => Number(String((p && p.codigo) || '').slice(3)) || 0;
+
+app.get('/api/postcosecha', (req, res) => res.json(leerJSON(ARCHIVOS.postcosecha)));
+
+// "rev" evita que un equipo con datos viejos borre lo que registró otro
+app.post('/api/postcosecha', (req, res) => {
+    const b = req.body || {};
+    if (!b.id || !Array.isArray(b.mesas)) return res.status(400).json({ error: 'Proceso no válido.' });
+    const lista = leerJSON(ARCHIVOS.postcosecha);
+    const actual = lista.find(p => p.id === b.id);
+    if (actual ? b.rev !== actual.rev : b.rev) return res.status(409).json({ error: 'El proceso cambió en otro equipo.', actual: actual || null });
+    let codigo = actual && actual.codigo;
+    if (!codigo) {
+        const guardado = leerJSON(ARCHIVOS.postcosecha_consec);
+        const n = lista.reduce((m, p) => Math.max(m, numeroCodigo(p)), Number(guardado.ultimo) || 0) + 1;
+        guardarJSON(ARCHIVOS.postcosecha_consec, { ultimo: n });
+        codigo = 'PC-' + String(n).padStart(4, '0');
+    }
+    const registro = { ...b, codigo, rev: ((actual && actual.rev) || 0) + 1 };
+    guardarJSON(ARCHIVOS.postcosecha, [registro, ...lista.filter(p => p.id !== b.id)]);
+    res.status(201).json({ success: true, data: registro });
+});
+
+app.delete('/api/postcosecha/:id', (req, res) => {
+    guardarJSON(ARCHIVOS.postcosecha, leerJSON(ARCHIVOS.postcosecha).filter(p => p.id !== req.params.id));
+    res.json({ success: true });
+});
+
+// ==========================================
 // 6. RESTAURAR RESPALDO COMPLETO (/api/respaldo)
 // ==========================================
 // Recibe el JSON que descarga Configuración y reemplaza cada archivo de una sola vez.
@@ -514,10 +547,12 @@ const RESPALDO_MAPA = {
     app_recogidas: 'recogidas',
     app_metas: 'metas',
     app_eventos: 'eventos',
-    app_plano: 'plano'
+    app_plano: 'plano',
+    app_postcosecha: 'postcosecha',
+    app_postcosecha_consec: 'postcosecha_consec'
 };
 // Estos recursos son listas de registros; configuracion y cortadores se guardan tal cual vienen
-const RESPALDO_LISTAS = ['entradas', 'salidas', 'cortes', 'clientes', 'remisiones', 'incompletos', 'jornadas', 'recogidas', 'metas', 'eventos'];
+const RESPALDO_LISTAS = ['entradas', 'salidas', 'cortes', 'clientes', 'remisiones', 'incompletos', 'jornadas', 'recogidas', 'metas', 'eventos', 'postcosecha'];
 
 app.post('/api/respaldo', (req, res) => {
     const respaldo = req.body;

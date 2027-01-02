@@ -224,3 +224,15 @@ window.cerrarModal = function(id) {
     const m = document.getElementById(id);
     if (m) m.classList.add('hidden');
 };
+// Agrega "Postcosecha" al menú, después de "En vivo"
+window.addEventListener('load', () => {
+    document.querySelectorAll('#nav-container a[href*="envivo"]').forEach(ref => {
+        const nuevo = ref.cloneNode(true);
+        nuevo.setAttribute('href', ref.getAttribute('href').replace('envivo', 'postcosecha'));
+        nuevo.textContent = 'Postcosecha';
+        // En la página En vivo, no copiar su resaltado
+        const otro = ref.parentElement.querySelector('a:not([href*="envivo"])');
+        if (location.pathname.includes('envivo') && otro) nuevo.className = otro.className;
+        ref.after(nuevo);
+    });
+});
