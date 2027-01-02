@@ -13,6 +13,7 @@ const SECCIONES = [
     { id: 'incompletos',   nombre: 'Incompletos',   pagina: 'incompletos.html' },
     { id: 'recogida',      nombre: 'Recogida',      pagina: 'recogida.html' },
     { id: 'envivo',        nombre: 'En vivo',       pagina: 'envivo.html' },
+    { id: 'postcosecha',   nombre: 'Postcosecha',   pagina: 'postcosecha.html' },
     { id: 'cortadores',    nombre: 'Cortadores',    pagina: 'cortadores.html' },
     { id: 'produccion',    nombre: 'Producción',    pagina: 'produccion.html' },
     { id: 'configuracion', nombre: 'Configuración', pagina: 'configuracion.html' }
@@ -29,7 +30,8 @@ const PERMISOS_API = {
     salidas:       { leer: ['inventario', 'salidas', 'estibas', 'clientes', 'produccion'],                escribir: ['salidas', 'clientes'] },
     despachos:     { leer: [],                                                                           escribir: ['clientes'] },
     plano:         { leer: '*',                                                                          escribir: ['estibas'] },
-    clientes:      { leer: ['clientes'],                                                                 escribir: ['clientes'] },
+    clientes:      { leer: ['clientes', 'postcosecha'],                                                  escribir: ['clientes', 'postcosecha'] },
+    postcosecha:   { leer: ['postcosecha'],                                                              escribir: ['postcosecha'] },
     remisiones:    { leer: ['clientes', 'salidas'],                                                      escribir: ['clientes'] },
     incompletos:   { leer: ['incompletos', 'inventario', 'envivo', 'recogida'],                          escribir: ['incompletos', 'inventario', 'envivo', 'recogida'] },
     cortes:        { leer: ['cortadores', 'envivo', 'produccion'],                                       escribir: ['cortadores', 'envivo'] },
